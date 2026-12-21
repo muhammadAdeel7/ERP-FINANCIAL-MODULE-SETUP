@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --color-ink: #17201c;
+  --color-muted: #66706b;
+  --color-line: #e3e6e1;
+  --color-paper: #f6f7f4;
+  --color-panel: #ffffff;
+  --color-brand: #0f5c45;
+  --color-brand-soft: #e3f0ea;
+  --color-warn: #9a5b00;
+  --color-warn-soft: #fbf1dd;
+  --color-bad: #a3261f;
+  --color-bad-soft: #fbe6e3;
+}
+
+html { background: var(--color-paper); color: var(--color-ink); }
+body { font-size: 14px; -webkit-font-smoothing: antialiased; }
+.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.code { font-family: var(--font-mono); font-size: 12.5px; }
+
+.btn { display: inline-flex; align-items: center; gap: .4rem; border-radius: 6px; padding: .45rem .8rem; font-weight: 500; font-size: 13px;
+  border: 1px solid var(--color-line); background: var(--color-panel); color: var(--color-ink); cursor: pointer; }
+.btn:hover { border-color: #c9cec8; background: #fbfbfa; }
+.btn-primary { background: var(--color-brand); border-color: var(--color-brand); color: white; }
+.btn-primary:hover { background: #0b4a37; border-color: #0b4a37; }
+.btn-danger { color: var(--color-bad); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.input, .select { width: 100%; border: 1px solid var(--color-line); border-radius: 6px; padding: .4rem .55rem; background: white; font-size: 13px; }
+.input:focus, .select:focus { outline: 2px solid var(--color-brand-soft); border-color: var(--color-brand); }
+.label { display: block; font-size: 12px; color: var(--color-muted); margin-bottom: .2rem; font-weight: 500; }
+
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th { text-align: left; font-weight: 500; color: var(--color-muted); font-size: 12px; padding: .5rem .75rem; border-bottom: 1px solid var(--color-line); background: #fafbf9; white-space: nowrap; }
+.table td { padding: .5rem .75rem; border-bottom: 1px solid #eef0ec; vertical-align: top; }
+.table tr:last-child td { border-bottom: none; }
+.table tbody tr:hover td { background: #fafbf9; }
+.table tfoot td { font-weight: 600; border-top: 1px solid var(--color-line); background: #fafbf9; }
+.table th.num { text-align: right; }
+
+.card { background: var(--color-panel); border: 1px solid var(--color-line); border-radius: 10px; }
+.link { color: var(--color-brand); }
+.link:hover { text-decoration: underline; }

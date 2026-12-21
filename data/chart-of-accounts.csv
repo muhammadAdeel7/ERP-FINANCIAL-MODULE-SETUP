@@ -1,0 +1,157 @@
+﻿Account No.,Account Name,Class,Category,Normal Balance,Tax Account,Notes
+1010,Cash in hand,Asset,Cash and bank,Dr,No,
+1020,Petty cash,Asset,Cash and bank,Dr,No,Imprest
+1030,"Bank, current account (PKR)",Asset,Cash and bank,Dr,No,One per real bank account
+1040,"Bank, foreign currency account",Asset,Cash and bank,Dr,No,Revalued at period end
+1050,Cheques in hand (undeposited),Asset,Cash and bank,Dr,No,Includes post-dated cheques
+1060,Cash in transit,Asset,Cash and bank,Dr,No,
+1100,Trade receivables,Asset,Receivables,Dr,No,AR control account
+1110,Allowance for doubtful debts,Asset,Receivables,Cr,No,Contra account
+1120,Advances to suppliers,Asset,Receivables,Dr,No,
+1130,Employee loans and advances,Asset,Receivables,Dr,No,
+1140,Other receivables,Asset,Receivables,Dr,No,
+1200,"Input sales tax, goods (FBR)",Asset,Tax assets,Dr,Yes,Tag: sales tax input
+1210,"Input services tax, Sindh (SRB)",Asset,Tax assets,Dr,Yes,Tag: services tax input
+1220,"Input services tax, other provinces and ICT",Asset,Tax assets,Dr,Yes,Tag: services tax input
+1230,Sales tax refundable,Asset,Tax assets,Dr,Yes,When input exceeds output
+1240,"Advance income tax, withheld by customers",Asset,Tax assets,Dr,Yes,Matched to customer certificates
+1250,"Advance income tax, withheld by banks and utilities",Asset,Tax assets,Dr,Yes,
+1260,Advance income tax paid directly,Asset,Tax assets,Dr,Yes,
+1270,Income tax refundable,Asset,Tax assets,Dr,Yes,
+1280,Deferred tax asset,Asset,Tax assets,Dr,Yes,
+1300,Raw materials,Asset,Inventory,Dr,No,
+1310,Work in process,Asset,Inventory,Dr,No,
+1320,Finished goods,Asset,Inventory,Dr,No,
+1330,Trading goods,Asset,Inventory,Dr,No,
+1340,Goods in transit,Asset,Inventory,Dr,No,
+1350,Inventory provision and write-downs,Asset,Inventory,Cr,No,Contra account
+1360,Stores and spares,Asset,Inventory,Dr,No,
+1400,Prepaid expenses,Asset,Prepayments,Dr,No,
+1410,Short-term security deposits,Asset,Prepayments,Dr,No,
+1500,Land,Asset,"Property, plant, equipment and intangibles",Dr,No,Not depreciated
+1510,Buildings,Asset,"Property, plant, equipment and intangibles",Dr,No,
+1520,Plant and machinery,Asset,"Property, plant, equipment and intangibles",Dr,No,
+1530,Furniture and fixtures,Asset,"Property, plant, equipment and intangibles",Dr,No,
+1540,Office equipment,Asset,"Property, plant, equipment and intangibles",Dr,No,
+1550,Computers and IT equipment,Asset,"Property, plant, equipment and intangibles",Dr,No,
+1560,Vehicles,Asset,"Property, plant, equipment and intangibles",Dr,No,
+1570,Capital work in progress,Asset,"Property, plant, equipment and intangibles",Dr,No,
+1580,"Intangible assets, software",Asset,"Property, plant, equipment and intangibles",Dr,No,
+1590,Right-of-use assets,Asset,"Property, plant, equipment and intangibles",Dr,No,For leases
+1600,"Accumulated depreciation, buildings",Asset,Accumulated depreciation and amortization,Cr,No,Contra account
+1610,"Accumulated depreciation, plant and machinery",Asset,Accumulated depreciation and amortization,Cr,No,Contra account
+1620,"Accumulated depreciation, furniture and fixtures",Asset,Accumulated depreciation and amortization,Cr,No,Contra account
+1630,"Accumulated depreciation, office equipment",Asset,Accumulated depreciation and amortization,Cr,No,Contra account
+1640,"Accumulated depreciation, computers",Asset,Accumulated depreciation and amortization,Cr,No,Contra account
+1650,"Accumulated depreciation, vehicles",Asset,Accumulated depreciation and amortization,Cr,No,Contra account
+1660,"Accumulated amortization, intangibles",Asset,Accumulated depreciation and amortization,Cr,No,Contra account
+1670,"Accumulated depreciation, right-of-use assets",Asset,Accumulated depreciation and amortization,Cr,No,Contra account
+1700,Long-term deposits,Asset,Other non-current assets,Dr,No,
+1710,Long-term investments,Asset,Other non-current assets,Dr,No,
+2010,Trade payables,Liability,Payables,Cr,No,AP control account
+2020,Accrued expenses,Liability,Payables,Cr,No,
+2030,Advances from customers,Liability,Payables,Cr,No,Linked to advance receipt invoices
+2040,Goods received not invoiced,Liability,Payables,Cr,No,Inventory clearing
+2050,Other payables,Liability,Payables,Cr,No,
+2100,"Output sales tax, goods (FBR)",Liability,Tax liabilities,Cr,Yes,Tag: sales tax output
+2110,"Output services tax, Sindh (SRB)",Liability,Tax liabilities,Cr,Yes,Tag: services tax output
+2120,"Output services tax, other provinces and ICT",Liability,Tax liabilities,Cr,Yes,Tag: services tax output
+2130,Sales tax payable (net settlement),Liability,Tax liabilities,Cr,Yes,Cleared when the return is paid
+2140,Further tax payable,Liability,Tax liabilities,Cr,Yes,
+2150,"Sales tax withheld at source, payable",Liability,Tax liabilities,Cr,Yes,Eleventh Schedule withholding
+2160,"Withholding income tax payable, suppliers and contractors",Liability,Tax liabilities,Cr,Yes,
+2170,"Withholding income tax payable, salaries",Liability,Tax liabilities,Cr,Yes,
+2180,"Withholding income tax payable, rent, professional fees and others",Liability,Tax liabilities,Cr,Yes,
+2190,Income tax payable (current),Liability,Tax liabilities,Cr,Yes,
+2200,Reverse charge services tax payable,Liability,Tax liabilities,Cr,Yes,Services from non-residents
+2300,Salaries and wages payable,Liability,Payroll liabilities,Cr,No,
+2310,EOBI payable,Liability,Payroll liabilities,Cr,Yes,Employer and employee share
+2320,SESSI payable,Liability,Payroll liabilities,Cr,Yes,Sindh
+2330,Provident fund payable,Liability,Payroll liabilities,Cr,No,
+2340,WPPF payable,Liability,Payroll liabilities,Cr,Yes,
+2350,WWF payable,Liability,Payroll liabilities,Cr,Yes,
+2360,Bonus and leave encashment provision,Liability,Payroll liabilities,Cr,No,
+2370,Gratuity provision,Liability,Payroll liabilities,Cr,No,
+2400,Short-term borrowings,Liability,Short-term financing,Cr,No,
+2410,Current portion of long-term debt,Liability,Short-term financing,Cr,No,
+2420,Current portion of lease liabilities,Liability,Short-term financing,Cr,No,
+2430,Mark-up and interest payable,Liability,Short-term financing,Cr,No,
+2500,Long-term loans,Liability,Non-current liabilities,Cr,No,
+2510,Lease liabilities,Liability,Non-current liabilities,Cr,No,
+2520,Deferred tax liability,Liability,Non-current liabilities,Cr,Yes,
+2530,Security deposits received,Liability,Non-current liabilities,Cr,No,
+3000,Share capital,Equity,Equity,Cr,No,
+3010,Share premium,Equity,Equity,Cr,No,
+3020,Capital reserves,Equity,Equity,Cr,No,
+3030,Revenue reserves,Equity,Equity,Cr,No,
+3040,Retained earnings (unappropriated profit),Equity,Equity,Cr,No,
+3050,Current year profit or loss,Equity,Equity,Cr,No,"System account, filled at year-end close"
+3060,Dividends declared,Equity,Equity,Dr,No,
+3070,Owner's capital and drawings,Equity,Equity,Cr,No,For sole proprietors and partnerships
+3080,Revaluation surplus,Equity,Equity,Cr,No,
+4000,"Sales, goods (local)",Revenue,Revenue,Cr,No,
+4010,"Sales, services (local)",Revenue,Revenue,Cr,No,
+4020,"Export sales, goods",Revenue,Revenue,Cr,No,"Zero-rated, mapped to export tax regime"
+4030,"Export sales, services",Revenue,Revenue,Cr,No,Final tax regime applies for qualifying exporters
+4040,Sales returns and allowances,Revenue,Revenue,Dr,No,Linked to credit notes
+4050,Trade discounts allowed,Revenue,Revenue,Dr,No,
+4060,Other operating revenue,Revenue,Revenue,Cr,No,
+5000,Cost of goods sold,Cost of Sales,Cost of sales,Dr,No,
+5010,Purchases and direct materials,Cost of Sales,Cost of sales,Dr,No,
+5020,Direct labour,Cost of Sales,Cost of sales,Dr,No,
+5030,Manufacturing overhead,Cost of Sales,Cost of sales,Dr,No,
+5040,Freight inward and import charges,Cost of Sales,Cost of sales,Dr,No,
+5050,Inventory adjustments and variances,Cost of Sales,Cost of sales,Dr,No,
+5060,Purchase returns and discounts received,Cost of Sales,Cost of sales,Cr,No,
+5070,Non-creditable taxes on purchases,Cost of Sales,Cost of sales,Dr,No,Tax that cannot be claimed and is expensed
+6000,Salaries and wages,Operating Expense,Staff costs,Dr,No,
+6010,Employer EOBI contribution,Operating Expense,Staff costs,Dr,No,
+6020,Employer SESSI contribution,Operating Expense,Staff costs,Dr,No,
+6030,Provident fund and gratuity expense,Operating Expense,Staff costs,Dr,No,
+6040,Bonus and incentives,Operating Expense,Staff costs,Dr,No,
+6050,Staff welfare and training,Operating Expense,Staff costs,Dr,No,
+6100,Rent,Operating Expense,Premises,Dr,No,Withholding applies on rent payments
+6110,"Utilities (electricity, gas, water)",Operating Expense,Premises,Dr,No,
+6120,Repairs and maintenance,Operating Expense,Premises,Dr,No,
+6130,Security and cleaning,Operating Expense,Premises,Dr,No,
+6200,Communication and internet,Operating Expense,Administration and selling,Dr,No,
+6210,Printing and stationery,Operating Expense,Administration and selling,Dr,No,
+6220,Travel and conveyance,Operating Expense,Administration and selling,Dr,No,
+6230,Vehicle running costs,Operating Expense,Administration and selling,Dr,No,
+6240,Insurance,Operating Expense,Administration and selling,Dr,No,
+6250,"Professional fees (audit, legal, tax)",Operating Expense,Administration and selling,Dr,No,Withholding applies
+6260,Software subscriptions and IT services,Operating Expense,Administration and selling,Dr,No,May attract services tax and reverse charge
+6270,Advertising and marketing,Operating Expense,Administration and selling,Dr,No,
+6280,Sales commission,Operating Expense,Administration and selling,Dr,No,
+6290,Bank charges,Operating Expense,Administration and selling,Dr,No,
+6300,"Fees, licences and subscriptions",Operating Expense,Administration and selling,Dr,No,
+6310,Donations,Operating Expense,Administration and selling,Dr,No,Tracked separately for tax treatment
+6320,Penalties and default surcharge,Operating Expense,Administration and selling,Dr,No,Non-deductible in the tax computation
+6330,Bad debt expense,Operating Expense,Administration and selling,Dr,No,
+6340,Miscellaneous expenses,Operating Expense,Administration and selling,Dr,No,
+6400,Depreciation expense,Operating Expense,Non-cash charges,Dr,No,
+6410,Amortization expense,Operating Expense,Non-cash charges,Dr,No,
+6420,Impairment loss,Operating Expense,Non-cash charges,Dr,No,
+7000,Interest income,Other Income/Expense,Other income,Cr,No,
+7010,"Exchange gain, realized",Other Income/Expense,Other income,Cr,No,
+7020,"Exchange gain, unrealized",Other Income/Expense,Other income,Cr,No,
+7030,Gain on disposal of assets,Other Income/Expense,Other income,Cr,No,
+7040,Other income,Other Income/Expense,Other income,Cr,No,
+7100,Finance cost (interest and mark-up),Other Income/Expense,Other expenses,Dr,No,
+7110,"Exchange loss, realized",Other Income/Expense,Other expenses,Dr,No,
+7120,"Exchange loss, unrealized",Other Income/Expense,Other expenses,Dr,No,
+7130,Loss on disposal of assets,Other Income/Expense,Other expenses,Dr,No,
+7140,Other expenses,Other Income/Expense,Other expenses,Dr,No,
+8000,Current income tax expense,Income Tax,Taxation,Dr,Yes,
+8010,Prior-year tax adjustments,Income Tax,Taxation,Dr,Yes,
+8020,Deferred tax expense or income,Income Tax,Taxation,Dr,Yes,
+8030,Minimum tax (turnover tax) expense,Income Tax,Taxation,Dr,Yes,
+8040,Super tax expense,Income Tax,Taxation,Dr,Yes,Applicability depends on income level and sector
+8050,Final tax regime expense,Income Tax,Taxation,Dr,Yes,"For example, tax on exports under a final regime"
+9000,Suspense,System,System and clearing,Dr/Cr,No,Must be zero at period close
+9010,Bank reconciliation clearing,System,System and clearing,Dr/Cr,No,
+9020,Invoices pending tax authority acceptance,System,System and clearing,Dr,No,"Optional, if you post before FBR or SRB responds"
+9030,Payroll clearing,System,System and clearing,Cr,No,
+9040,Opening balance equity,System,System and clearing,Cr,No,For data migration
+9050,Intercompany receivable,System,System and clearing,Dr,No,Only for multi-company groups
+9060,Intercompany payable,System,System and clearing,Cr,No,Only for multi-company groups
