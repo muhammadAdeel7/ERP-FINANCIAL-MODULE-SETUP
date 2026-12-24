@@ -5,6 +5,11 @@ import type { Tx } from "@/db/client";
 export const SERIES = {
   journal: "JV", ar_invoice: "INV", ar_credit_note: "CN", ar_debit_note: "DN",
   ar_receipt: "RCT", ap_bill: "BILL", ap_debit_note: "PDN", ap_credit_note: "PCN", ap_payment: "PAY",
+  fa_asset: "FA", bank_transfer: "BT", bank_entry: "BE",
+  prepaid: "PRE", deferred_revenue: "DEF", lease: "LSE", loan: "LOAN", deposit: "TDR",
+  purchase_order: "PO", goods_receipt: "GRN", expense_claim: "EXP", employee_advance: "ADV",
+  stock_doc: "STK", payroll_run: "SAL",
+  jv_entry: "JVB", cons_run: "GRP", audit_engagement: "AUD", work_order: "WO", rev_contract: "CON",
 } as const;
 export type SeriesKey = keyof typeof SERIES;
 

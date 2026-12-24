@@ -12,6 +12,7 @@ import type { Tx } from "@/db/client";
 import type { Ctx } from "../core/context";
 import { assert, translateDbError } from "../core/errors";
 import { audit } from "../core/audit";
+import { notifyDeclined } from "../notifications";
 import { nextNumber } from "../core/sequences";
 import { requirePermission } from "../core/permissions";
 import { SYS, getCompany, getParty } from "../core/lookup";
@@ -19,7 +20,9 @@ import { D, round2, sum } from "../money";
 import { computeWithholding, type WhtResult } from "../tax/engine";
 import { loadWht } from "../tax/repo";
 import { fiscalYearForDate, openPeriodForDate } from "../gl/periods";
-import { postSystemJournal, type JournalLineInput } from "../gl/journals";
+import { postSystemJournal, reverseJournalTx, type JournalLineInput } from "../gl/journals";
+import { clearSignOffs, signOff } from "../workflow";
+import { reverseWithholding } from "../tax/withholding-reversal";
 
 export const ST_WITHHOLDING_CATEGORY = "ST_WH_11S";
 
@@ -37,6 +40,7 @@ export interface PaymentWhtLine extends WhtResult { billId: number; billNumber: 
 async function computePayment(tx: Tx, ctx: Ctx, input: PaymentInput) {
   const vendor = await getParty(tx, ctx.companyId, input.vendorId);
   const company = await getCompany(tx, ctx.companyId);
+  assert(!vendor.onHold, `${vendor.legalName} is on payment hold: ${vendor.holdReason ?? "no reason given"}.`);
   const allocs = input.allocations.filter((a) => D(a.amount).gt(0));
   assert(allocs.length, "Select at least one bill to pay.");
   const bills = await tx.select().from(apBills).where(and(eq(apBills.companyId, ctx.companyId), inArray(apBills.id, allocs.map((a) => a.billId))));
@@ -111,6 +115,28 @@ export async function createPayment(ctx: Ctx, input: PaymentInput) {
   } catch (e) { translateDbError(e); }
 }
 
+/** Payment run: one payment per supplier for the chosen bills, each paid in full and sent for approval. */
+export async function paymentRun(ctx: Ctx, input: { billIds: number[]; bankAccountId: number; paymentDate: string }) {
+  requirePermission(ctx, "payment.create");
+  assert(input.billIds.length, "Tick at least one bill to pay.");
+  const bills = await ctx.db.select().from(apBills).where(and(eq(apBills.companyId, ctx.companyId), inArray(apBills.id, input.billIds)));
+  const byVendor = new Map<number, { billId: number; amount: string }[]>();
+  for (const b of bills) byVendor.set(b.vendorId, [...(byVendor.get(b.vendorId) ?? []), { billId: b.id, amount: D(b.total).minus(b.amountPaid).toFixed(2) }]);
+  // All or nothing: one supplier on hold stops the run, so nobody assumes a payment was made that was not.
+  return ctx.db.transaction(async (tx) => {
+    const made: string[] = [];
+    for (const [vendorId, allocations] of byVendor) made.push((await createPayment({ ...ctx, db: tx as unknown as Ctx["db"] }, { vendorId, paymentDate: input.paymentDate, bankAccountId: input.bankAccountId, allocations }))!.number);
+    return made;
+  });
+}
+
+/** Amounts on payments still waiting to be posted, per bill, so a bill is not picked twice. */
+export async function pendingPaymentsByBill(ctx: Ctx) {
+  const rows = await ctx.db.select({ billId: apPaymentAllocations.billId, amount: apPaymentAllocations.amount, number: apPayments.number }).from(apPaymentAllocations).innerJoin(apPayments, eq(apPayments.id, apPaymentAllocations.paymentId))
+    .where(and(eq(apPayments.companyId, ctx.companyId), inArray(apPayments.status, ["draft", "pending_approval", "approved"])));
+  return new Map(rows.map((r) => [r.billId, r]));
+}
+
 export async function approvePayment(ctx: Ctx, id: number) {
   requirePermission(ctx, "payment.approve");
   return ctx.db.transaction(async (tx) => {
@@ -118,8 +144,23 @@ export async function approvePayment(ctx: Ctx, id: number) {
     assert(p, "Payment not found.");
     assert(p.status === "pending_approval", `Payment ${p.number} is ${p.status}.`);
     assert(p.createdBy !== ctx.userId, "You prepared this payment, so someone else must approve it (maker-checker).");
+    if (!(await signOff(tx, ctx, { document: "payment", id, entity: "ap_payment", amount: p.grossAmount }))) return;
     await tx.update(apPayments).set({ status: "approved", approvedBy: ctx.userId, approvedAt: new Date() }).where(eq(apPayments.id, id));
     await audit(tx, ctx, { entity: "ap_payment", entityId: id, action: "approve" });
+  });
+}
+
+/** Turn down a payment waiting for approval. It is cancelled, so its bills can go on a new payment. */
+export async function rejectPayment(ctx: Ctx, id: number, reason: string) {
+  requirePermission(ctx, "payment.approve"); assert(reason?.trim(), "Say why you are rejecting it.");
+  return ctx.db.transaction(async (tx) => {
+    const [p] = await tx.select().from(apPayments).where(and(eq(apPayments.id, id), eq(apPayments.companyId, ctx.companyId))).for("update");
+    assert(p, "Payment not found.");
+    assert(p.status === "pending_approval", `Payment ${p.number} is ${p.status}.`);
+    assert(p.createdBy !== ctx.userId, "You prepared this payment, so someone else must decide it. You can cancel it on its own page.");
+    await tx.update(apPayments).set({ status: "cancelled" }).where(eq(apPayments.id, id)); await clearSignOffs(tx, ctx, "payment", id);
+    await audit(tx, ctx, { entity: "ap_payment", entityId: id, action: "reject", newValues: { status: "cancelled" }, reason: reason.trim() });
+    await notifyDeclined(tx, ctx, { to: p.createdBy, what: `Payment ${p.number}`, reason, href: `/ap/payments/${id}` });
   });
 }
 
@@ -178,4 +219,24 @@ export async function cancelPayment(ctx: Ctx, id: number, reason: string) {
     await tx.update(apPayments).set({ status: "cancelled" }).where(eq(apPayments.id, id));
     await audit(tx, ctx, { entity: "ap_payment", entityId: id, action: "cancel", reason });
   });
+}
+
+/** Undo a posted payment, for example a cheque that was returned: the bills are owed again. */
+export async function reversePayment(ctx: Ctx, id: number, date: string, reason: string) {
+  requirePermission(ctx, "payment.approve"); assert(reason?.trim(), "Give a reason.");
+  try {
+    return await ctx.db.transaction(async (tx) => {
+      const [p] = await tx.select().from(apPayments).where(and(eq(apPayments.id, id), eq(apPayments.companyId, ctx.companyId))).for("update");
+      assert(p?.status === "posted" && p.journalId, "Only a posted payment can be reversed.");
+      await reverseWithholding(tx, ctx, { paymentId: id }, date);
+      const j = await reverseJournalTx(tx, ctx, p.journalId, date, reason);
+      for (const a of await tx.select().from(apPaymentAllocations).where(eq(apPaymentAllocations.paymentId, id))) {
+        const [b] = await tx.select().from(apBills).where(eq(apBills.id, a.billId)).for("update");
+        await tx.update(apBills).set({ amountPaid: D(b.amountPaid).minus(a.amount).toFixed(2) }).where(eq(apBills.id, b.id));
+      }
+      await tx.update(apPayments).set({ status: "cancelled", reversedOn: date }).where(eq(apPayments.id, id));
+      await audit(tx, ctx, { entity: "ap_payment", entityId: id, action: "reverse", newValues: { number: p.number, journal: j.number }, reason });
+      return j.id;
+    });
+  } catch (e) { translateDbError(e); }
 }

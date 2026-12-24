@@ -4,6 +4,7 @@ import { seedCompany } from "@/db/seed";
 import * as s from "@/db/schema";
 import type { Ctx, Role } from "@/domain/core/context";
 import { D, sum } from "@/domain/money";
+import { approveJournal, createJournal, postJournal, submitJournal } from "@/domain/gl/journals";
 
 export async function setup() {
   const db = await createDb({ dataDir: "memory://", migrate: true });
@@ -34,3 +35,10 @@ export async function journalByAccount(db: DB, journalId: number) {
 }
 
 export const total = (xs: (string | number)[]) => sum(xs).toFixed(2);
+
+/** Posts approved manual journals written as [account code, signed amount, segments?]. */
+export const poster = (t: Awaited<ReturnType<typeof setup>>) => async (journalDate: string, lines: [string, number, { departmentId?: number }?][], extra: { projectId?: number; description?: string } = {}) => {
+  const ls = await Promise.all(lines.map(async ([code, v, seg]) => ({ accountId: (await t.account(code)).id, [v > 0 ? "debit" : "credit"]: Math.abs(v).toFixed(2), ...seg })));
+  const j = (await createJournal(t.accountant, { journalDate, description: "Posted by a test", ...extra, lines: ls }))!;
+  await submitJournal(t.accountant, j.id); await approveJournal(t.approver, j.id); await postJournal(t.accountant, j.id); return j.id;
+};

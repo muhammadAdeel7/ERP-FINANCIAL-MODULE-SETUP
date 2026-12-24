@@ -1,29 +1,34 @@
 /**
  * Reports built only from posted data (PDF §9: "returns are generated from posted data, never typed in").
  */
-import { and, asc, eq, gte, lt, lte, sql, inArray } from "drizzle-orm";
-import { accounts, apBills, arInvoices, documentTaxLines, journalLines, journals, parties, periods, whtCategories, withholdingEntries } from "@/db/schema";
+import { and, asc, eq, gt, gte, lt, lte, ne, or, sql, inArray } from "drizzle-orm";
+import { accounts, arAdvanceUses, apBills, apPaymentAllocations, apPayments, arInvoices, arReceiptAllocations, arReceipts, arWriteOffs, documentTaxLines, journalLines, journals, parties, periods, whtCategories, withholdingEntries } from "@/db/schema";
 import type { Ctx } from "./core/context";
 import { D, sum } from "./money";
 import { postedFilter } from "./gl/journals";
 
-type Seg = { locationId?: number | null; departmentId?: number | null };
+/** `beforeClosing` leaves out year-end closing entries, which would otherwise zero the year's profit. */
+type Seg = { locationId?: number | null; departmentId?: number | null; projectId?: number | null; beforeClosing?: boolean; /** Go-live balances (opening journals) count as brought forward, not as movements of the period: every line, or only balance sheet accounts. */ broughtForward?: "all" | "balance_sheet" };
 const segFilter = (s: Seg) => [
   s.locationId ? eq(journalLines.locationId, s.locationId) : undefined,
   s.departmentId ? eq(journalLines.departmentId, s.departmentId) : undefined,
+  s.projectId ? eq(journalLines.projectId, s.projectId) : undefined,
+  s.beforeClosing ? ne(journals.source, "close") : undefined,
 ].filter(Boolean);
 
 const PL_CLASSES = ["revenue", "cost_of_sales", "operating_expense", "other", "income_tax"] as const;
 
 /** Trial balance: opening (before `from`), period movement, closing — per natural account. */
 export async function trialBalance(ctx: Ctx, from: string, to: string, seg: Seg = {}) {
+  const isOpening = seg.broughtForward === "all" ? sql`or ${journals.source} = 'opening'` : seg.broughtForward === "balance_sheet" ? sql`or (${journals.source} = 'opening' and ${accounts.class} in ('asset', 'liability', 'equity', 'system'))` : sql``;
+  const before = sql`(${journals.journalDate} < ${from} ${isOpening})`;
   const rows = await ctx.db
     .select({
       id: accounts.id, code: accounts.code, name: accounts.name, class: accounts.class, category: accounts.category, normal: accounts.normalBalance,
-      openDr: sql<string>`coalesce(sum(case when ${journals.journalDate} < ${from} then ${journalLines.debit} end), 0)`,
-      openCr: sql<string>`coalesce(sum(case when ${journals.journalDate} < ${from} then ${journalLines.credit} end), 0)`,
-      dr: sql<string>`coalesce(sum(case when ${journals.journalDate} >= ${from} then ${journalLines.debit} end), 0)`,
-      cr: sql<string>`coalesce(sum(case when ${journals.journalDate} >= ${from} then ${journalLines.credit} end), 0)`,
+      openDr: sql<string>`coalesce(sum(case when ${before} then ${journalLines.debit} end), 0)`,
+      openCr: sql<string>`coalesce(sum(case when ${before} then ${journalLines.credit} end), 0)`,
+      dr: sql<string>`coalesce(sum(case when not ${before} then ${journalLines.debit} end), 0)`,
+      cr: sql<string>`coalesce(sum(case when not ${before} then ${journalLines.credit} end), 0)`,
     })
     .from(journalLines)
     .innerJoin(journals, eq(journals.id, journalLines.journalId))
@@ -45,7 +50,7 @@ export async function trialBalance(ctx: Ctx, from: string, to: string, seg: Seg 
 
 /** Income statement for a date range (natural sign: income positive, expense positive). */
 export async function incomeStatement(ctx: Ctx, from: string, to: string, seg: Seg = {}) {
-  const tb = await trialBalance(ctx, from, to, seg);
+  const tb = await trialBalance(ctx, from, to, { ...seg, beforeClosing: true });
   const pl = tb.lines.filter((l) => (PL_CLASSES as readonly string[]).includes(l.class));
   const amt = (l: (typeof pl)[number]) => D(l.periodCr).minus(l.periodDr); // credit-positive
   const section = (cls: string, sign: 1 | -1) => {
@@ -100,25 +105,44 @@ export async function accountLedger(ctx: Ctx, accountId: number, from: string, t
   return { opening: D(opening.bal).toFixed(2), lines, closing: run.toFixed(2) };
 }
 
+/**
+ * What was still open on each customer invoice or supplier bill at a date: the document less receipts or
+ * payments, credit or debit notes and write-offs dated on or before it.
+ */
+export async function openItems(ctx: Ctx, side: "ar" | "ap", asOf: string) {
+  const applied = new Map<number, ReturnType<typeof D>>();
+  const add = (rows: { id: number | null; amt: string }[]) => { for (const r of rows) if (r.id) applied.set(r.id, (applied.get(r.id) ?? D(0)).plus(r.amt)); };
+  if (side === "ar") {
+    add(await ctx.db.select({ id: arReceiptAllocations.invoiceId, amt: arReceiptAllocations.amount }).from(arReceiptAllocations).innerJoin(arReceipts, eq(arReceipts.id, arReceiptAllocations.receiptId))
+      .where(and(eq(arReceipts.companyId, ctx.companyId), or(eq(arReceipts.status, "posted"), gt(arReceipts.reversedOn, asOf)), lte(arReceipts.receiptDate, asOf))));
+    add(await ctx.db.select({ id: arAdvanceUses.invoiceId, amt: arAdvanceUses.amount }).from(arAdvanceUses).where(and(eq(arAdvanceUses.companyId, ctx.companyId), eq(arAdvanceUses.kind, "apply"), lte(arAdvanceUses.useDate, asOf))));
+    add(await ctx.db.select({ id: arInvoices.originalInvoiceId, amt: arInvoices.total }).from(arInvoices).where(and(eq(arInvoices.companyId, ctx.companyId), eq(arInvoices.docType, "credit_note"), eq(arInvoices.status, "posted"), lte(arInvoices.invoiceDate, asOf))));
+    add(await ctx.db.select({ id: arWriteOffs.invoiceId, amt: arWriteOffs.amount }).from(arWriteOffs).where(and(eq(arWriteOffs.companyId, ctx.companyId), lte(arWriteOffs.writeOffDate, asOf))));
+    return (await ctx.db.select({ d: arInvoices, p: parties }).from(arInvoices).innerJoin(parties, eq(parties.id, arInvoices.customerId))
+      .where(and(eq(arInvoices.companyId, ctx.companyId), eq(arInvoices.status, "posted"), inArray(arInvoices.docType, ["invoice", "debit_note"]), lte(arInvoices.invoiceDate, asOf))))
+      .map(({ d, p }) => ({ id: d.id, number: d.number, party: p.legalName, partyId: p.id, date: d.invoiceDate, due: d.dueDate, open: D(d.total).minus(applied.get(d.id) ?? 0) }));
+  }
+  add(await ctx.db.select({ id: apPaymentAllocations.billId, amt: apPaymentAllocations.amount }).from(apPaymentAllocations).innerJoin(apPayments, eq(apPayments.id, apPaymentAllocations.paymentId))
+    .where(and(eq(apPayments.companyId, ctx.companyId), or(eq(apPayments.status, "posted"), gt(apPayments.reversedOn, asOf)), lte(apPayments.paymentDate, asOf))));
+  add(await ctx.db.select({ id: apBills.originalBillId, amt: apBills.total }).from(apBills).where(and(eq(apBills.companyId, ctx.companyId), eq(apBills.docType, "debit_note"), eq(apBills.status, "posted"), lte(apBills.billDate, asOf))));
+  return (await ctx.db.select({ d: apBills, p: parties }).from(apBills).innerJoin(parties, eq(parties.id, apBills.vendorId))
+    .where(and(eq(apBills.companyId, ctx.companyId), eq(apBills.status, "posted"), eq(apBills.docType, "bill"), lte(apBills.billDate, asOf))))
+    .map(({ d, p }) => ({ id: d.id, number: d.number, party: p.legalName, partyId: p.id, date: d.billDate, due: d.dueDate, open: D(d.total).minus(applied.get(d.id) ?? 0) }));
+}
+
 /** Open-item aging for AR (customers) or AP (vendors). */
 export async function aging(ctx: Ctx, side: "ar" | "ap", asOf: string) {
-  const docs = side === "ar"
-    ? (await ctx.db.select({ d: arInvoices, p: parties }).from(arInvoices).innerJoin(parties, eq(parties.id, arInvoices.customerId))
-      .where(and(eq(arInvoices.companyId, ctx.companyId), eq(arInvoices.status, "posted"), inArray(arInvoices.docType, ["invoice", "debit_note"]), lte(arInvoices.invoiceDate, asOf))))
-      .map(({ d, p }) => ({ id: d.id, number: d.number, party: p.legalName, partyId: p.id, date: d.invoiceDate, due: d.dueDate, open: D(d.total).minus(d.amountPaid) }))
-    : (await ctx.db.select({ d: apBills, p: parties }).from(apBills).innerJoin(parties, eq(parties.id, apBills.vendorId))
-      .where(and(eq(apBills.companyId, ctx.companyId), eq(apBills.status, "posted"), eq(apBills.docType, "bill"), lte(apBills.billDate, asOf))))
-      .map(({ d, p }) => ({ id: d.id, number: d.number, party: p.legalName, partyId: p.id, date: d.billDate, due: d.dueDate, open: D(d.total).minus(d.amountPaid) }));
+  const docs = await openItems(ctx, side, asOf);
   const buckets = ["current", "1-30", "31-60", "61-90", "90+"] as const;
-  const byParty = new Map<number, { party: string; buckets: Record<string, ReturnType<typeof D>>; total: ReturnType<typeof D> }>();
+  const byParty = new Map<number, { partyId: number; party: string; buckets: Record<string, ReturnType<typeof D>>; total: ReturnType<typeof D> }>();
   const items = docs.filter((d) => d.open.gt(0)).map((d) => {
     const days = Math.floor((Date.parse(asOf) - Date.parse(d.due)) / 86400000);
     const b = days <= 0 ? "current" : days <= 30 ? "1-30" : days <= 60 ? "31-60" : days <= 90 ? "61-90" : "90+";
-    const row = byParty.get(d.partyId) ?? { party: d.party, buckets: Object.fromEntries(buckets.map((k) => [k, D(0)])), total: D(0) };
+    const row = byParty.get(d.partyId) ?? { partyId: d.partyId, party: d.party, buckets: Object.fromEntries(buckets.map((k) => [k, D(0)])), total: D(0) };
     row.buckets[b] = row.buckets[b].plus(d.open); row.total = row.total.plus(d.open); byParty.set(d.partyId, row);
     return { ...d, open: d.open.toFixed(2), daysOverdue: Math.max(days, 0), bucket: b };
   });
-  const parties_ = [...byParty.values()].map((r) => ({ party: r.party, total: r.total.toFixed(2), buckets: Object.fromEntries(buckets.map((k) => [k, r.buckets[k].toFixed(2)])) }));
+  const parties_ = [...byParty.values()].map((r) => ({ partyId: r.partyId, party: r.party, total: r.total.toFixed(2), buckets: Object.fromEntries(buckets.map((k) => [k, r.buckets[k].toFixed(2)])) }));
   const totals = Object.fromEntries(buckets.map((k) => [k, sum(parties_.map((p) => p.buckets[k])).toFixed(2)]));
   return { buckets, items, parties: parties_, totals, total: sum(items.map((i) => i.open)).toFixed(2) };
 }

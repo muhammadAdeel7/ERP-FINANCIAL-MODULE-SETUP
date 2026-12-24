@@ -17,8 +17,10 @@ import { SYS, accountByCode, addDays, getParty, partySnapshot, taxProfile } from
 import { D, round2, sum } from "../money";
 import { determineLineTaxes, TaxDeterminationError, type TaxLineResult, type Province, type SaleTxnType, type TaxCategory, type SupplyKind } from "../tax/engine";
 import { loadTaxCodes } from "../tax/repo";
+import { applyTaxOverrides, effectiveOverrides, type TaxOverrides } from "../tax/overrides";
 import { fiscalYearForDate, openPeriodForDate, assertTaxPeriodsOpen } from "../gl/periods";
 import { postSystemJournal, reverseJournalTx, type JournalLineInput } from "../gl/journals";
+import { linkJournal, salesStock, undoMoves } from "../inv/stock";
 
 export interface InvoiceLineInput {
   itemId?: number | null;
@@ -42,9 +44,15 @@ export interface InvoiceInput {
   placeOfSupply?: Province | null;
   locationId?: number | null;
   departmentId?: number | null;
+  projectId?: number | null;
   originalInvoiceId?: number | null;
   reference?: string | null;
   notes?: string | null;
+  /** Whether goods kept in stock leave or come back with this document. Default: yes, except on a debit note. */
+  goodsMoved?: boolean;
+  /** Manual tax amounts ("lineNo:taxCode" → amount). Leave empty for automatic tax. */
+  taxOverrides?: TaxOverrides | null;
+  taxOverrideReason?: string | null;
   lines: InvoiceLineInput[];
 }
 
@@ -95,10 +103,10 @@ async function computeTaxes(tx: Tx, ctx: Ctx, input: InvoiceInput, lines: Resolv
   const customer = await getParty(tx, ctx.companyId, input.customerId);
   const codes = await loadTaxCodes(tx, ctx.companyId);
   const placeOfSupply = (input.placeOfSupply ?? customer.province) as Province;
-  const perLine: { taxes: TaxLineResult[]; notes: string[] }[] = [];
+  const raw: { taxes: TaxLineResult[]; notes: string[] }[] = [];
   for (const [i, l] of lines.entries()) {
     try {
-      perLine.push(determineLineTaxes({
+      raw.push(determineLineTaxes({
         direction: "sale", date: taxDate, txnType: input.txnType ?? "sale", placeOfSupply, party: taxProfile(customer),
         line: { kind: l.kind, taxCategory: l.taxCategory, taxCodeOverride: l.taxCodeOverride, amount: l.amount, quantity: l.quantity, retailPrice: l.retailPrice },
       }, codes));
@@ -107,6 +115,7 @@ async function computeTaxes(tx: Tx, ctx: Ctx, input: InvoiceInput, lines: Resolv
       throw e;
     }
   }
+  const perLine = applyTaxOverrides(raw, input.taxOverrides, input.taxOverrideReason);
   const subtotal = sum(lines.map((l) => l.amount));
   const taxTotal = sum(perLine.flatMap((p) => p.taxes.map((t) => t.amount)));
   return { customer, placeOfSupply, perLine, subtotal, taxTotal, total: subtotal.plus(taxTotal) };
@@ -130,7 +139,7 @@ export async function previewInvoice(ctx: Ctx, input: InvoiceInput) {
     const r = await computeTaxes(tx, ctx, { ...input, txnType: orig?.txnType ?? input.txnType }, lines, orig?.invoiceDate ?? input.invoiceDate);
     return {
       lines, subtotal: r.subtotal.toFixed(2), taxTotal: r.taxTotal.toFixed(2), total: r.total.toFixed(2),
-      taxes: r.perLine.map((p, i) => p.taxes.map((t) => ({ line: i + 1, code: t.taxCode.code, version: t.taxCode.version, jurisdiction: t.jurisdiction, taxType: t.taxType, base: t.baseAmount, rate: t.rate, amount: t.amount, reasons: t.reasons }))).flat(),
+      taxes: r.perLine.map((p, i) => p.taxes.map((t) => ({ line: i + 1, code: t.taxCode.code, version: t.taxCode.version, jurisdiction: t.jurisdiction, taxType: t.taxType, base: t.baseAmount, rate: t.rate, amount: t.amount, autoAmount: t.autoAmount, overridden: t.overridden, reasons: t.reasons }))).flat(),
       notes: r.perLine.flatMap((p, i) => p.notes.map((n) => `Line ${i + 1}: ${n}`)),
     };
   });
@@ -145,9 +154,10 @@ async function writeDraft(tx: Tx, ctx: Ctx, input: InvoiceInput, existingId?: nu
   const values = {
     docType, txnType: effective.txnType, customerId: input.customerId, invoiceDate: input.invoiceDate,
     dueDate: input.dueDate || addDays(input.invoiceDate, r.customer.paymentTermsDays),
-    placeOfSupply: r.placeOfSupply, locationId: input.locationId ?? null, departmentId: input.departmentId ?? null,
-    originalInvoiceId: orig?.id ?? null, reference: input.reference ?? null, notes: input.notes ?? null,
+    placeOfSupply: r.placeOfSupply, locationId: input.locationId ?? null, departmentId: input.departmentId ?? null, projectId: input.projectId ?? null,
+    originalInvoiceId: orig?.id ?? null, goodsMoved: input.goodsMoved ?? docType !== "debit_note", reference: input.reference ?? null, notes: input.notes ?? null,
     subtotal: r.subtotal.toFixed(2), taxTotal: r.taxTotal.toFixed(2), total: r.total.toFixed(2),
+    taxOverrides: effectiveOverrides(r.perLine), taxOverrideReason: effectiveOverrides(r.perLine) ? input.taxOverrideReason?.trim() ?? null : null,
   };
   let id = existingId;
   if (id) {
@@ -183,7 +193,8 @@ export async function updateDraftInvoice(ctx: Ctx, id: number, input: InvoiceInp
     assert(inv, "Invoice not found.");
     assert(inv.status === "draft", "Only draft invoices can be edited. Use a credit or debit note to correct a posted invoice.");
     await writeDraft(tx, ctx, input, id);
-    await audit(tx, ctx, { entity: "ar_invoice", entityId: id, action: "update", oldValues: inv, newValues: input });
+    const [after] = await tx.select().from(arInvoices).where(eq(arInvoices.id, id));
+    await audit(tx, ctx, { entity: "ar_invoice", entityId: id, action: "update", oldValues: inv, newValues: { ...after, lines: input.lines } });
   });
 }
 
@@ -212,6 +223,7 @@ export async function postInvoice(ctx: Ctx, id: number) {
         assert(credited.plus(r.total).lte(D(orig.total)), `Credit notes would exceed the original invoice ${orig.number} (${orig.total}).`);
       }
 
+      assert(inv.docType === "credit_note" || !r.customer.onHold, `${r.customer.legalName} is on credit hold: ${r.customer.holdReason ?? "no reason given"}. Release the hold in Collections first.`);
       // Customer credit limit check (invoices and debit notes).
       if (inv.docType !== "credit_note" && r.customer.creditLimit) {
         const open = await tx.select().from(arInvoices).where(and(eq(arInvoices.customerId, inv.customerId), eq(arInvoices.status, "posted")));
@@ -247,11 +259,19 @@ export async function postInvoice(ctx: Ctx, id: number) {
           description: `${t.taxCode.code} v${t.taxCode.version} @ ${D(t.rate).toString()}%`, partyId: inv.customerId, ...seg,
         })),
       ];
+      // Goods kept in stock leave at cost (Dr cost of sales, Cr stock), or come back at the cost they left at.
+      const doc = { docType: "ar_invoice" as const, docId: id, docNo: inv.number };
+      if (inv.goodsMoved && inv.txnType !== "advance") {
+        const isReturn = inv.docType === "credit_note";
+        const earlier = isReturn ? await tx.select({ id: arInvoices.id }).from(arInvoices).where(and(eq(arInvoices.originalInvoiceId, orig!.id), eq(arInvoices.docType, "credit_note"), eq(arInvoices.status, "posted"))) : [];
+        jl.push(...await salesStock(tx, ctx, { doc, date: inv.invoiceDate, lines, seg: { ...seg, partyId: inv.customerId }, returnsOf: isReturn ? orig : null, returnedOn: earlier.map((e) => e.id) }));
+      }
       const label = inv.docType === "invoice" ? "Invoice" : inv.docType === "credit_note" ? "Credit note" : "Debit note";
       const j = await postSystemJournal(tx, ctx, {
         journalDate: inv.invoiceDate, source: "ar", description: `${label} ${inv.number} — ${r.customer.legalName}`,
-        sourceDocType: "ar_invoice", sourceDocId: id, sourceDocNo: inv.number, lines: jl,
+        sourceDocType: "ar_invoice", sourceDocId: id, sourceDocNo: inv.number, projectId: inv.projectId, lines: jl,
       });
+      await linkJournal(tx, doc, j.id);
       await tx.update(arInvoices).set({
         status: "posted", journalId: j.id, postedBy: ctx.userId, postedAt: new Date(),
         subtotal: r.subtotal.toFixed(2), taxTotal: r.taxTotal.toFixed(2), total: r.total.toFixed(2),
@@ -287,7 +307,8 @@ export async function cancelInvoice(ctx: Ctx, id: number, reason: string, date?:
       assert(!["accepted", "submitted"].includes(inv.einvoiceStatus),
         `Invoice ${inv.number} has been ${inv.einvoiceStatus} by the tax authority. Issue a credit note instead.`);
       assert(D(inv.amountPaid).isZero(), "Invoice has receipts or credit notes allocated. Reverse those first.");
-      await reverseJournalTx(tx, ctx, inv.journalId!, date ?? inv.invoiceDate, `Cancel ${inv.number}: ${reason}`);
+      const rev = await reverseJournalTx(tx, ctx, inv.journalId!, date ?? inv.invoiceDate, `Cancel ${inv.number}: ${reason}`);
+      await undoMoves(tx, ctx, { docType: "ar_invoice", docId: id, docNo: inv.number }, date ?? inv.invoiceDate, rev.id);
       await tx.update(arInvoices).set({ status: "cancelled", einvoiceStatus: "cancelled" }).where(eq(arInvoices.id, id));
       await audit(tx, ctx, { entity: "ar_invoice", entityId: id, action: "cancel", reason });
     });

@@ -1,0 +1,26 @@
+import Link from "next/link";
+import { getCtx } from "@/lib/session";
+import { formLookups, today } from "@/lib/lookups";
+import { can } from "@/domain/core/permissions";
+import { DomainError } from "@/domain/core/errors";
+import { listAllocations, previewAllocation } from "@/domain/cost";
+import { removeAllocationAction, reverseAllocationAction, runAllocationAction, saveAllocationAction } from "@/app/module-actions";
+import { ActionButton } from "@/components/client";
+import { LinesForm } from "@/components/fields";
+import { Grid, Inp, Sel, Tbl, opts } from "@/components/kit";
+import { Badge, Card, Field, Money, Notice, PageHeader } from "@/components/ui";
+
+const BASIS: Record<string, string> = { percent: "Fixed percentages", driver: "Units of a cost driver", revenue: "Sales of each department" };
+export default async function Allocations({ searchParams }: { searchParams: Promise<{ rule?: string; period?: string }> }) {
+  const ctx = await getCtx(), sp = await searchParams, [x, lk] = await Promise.all([listAllocations(ctx), formLookups(ctx)]), edit = can(ctx, "cost.manage"), dept = new Map(lk.departments.map((d) => [d.id, d.name])), rule = x.rules.find((r) => String(r.id) === sp.rule), period = lk.periods.find((p) => String(p.id) === sp.period) ?? lk.periods.filter((p) => p.start <= today()).at(-1);
+  const p = rule && period ? await previewAllocation(ctx, rule.id, period.id).catch((e) => { if (e instanceof DomainError) return e.message; throw e; }) : null;
+  return (<>
+    <PageHeader title="Cost allocations" subtitle="Share a department's costs (rent, IT, administration) with the departments that use them, month by month." />
+    <Card><Tbl head={["Rule", "From", "Accounts", "Shared on", "With", ""]} empty="No allocation rules yet." rows={x.rules.map((r) => [r.name, dept.get(r.sourceDepartmentId), `${r.accountFrom} to ${r.accountTo}`, r.driver ? `${BASIS[r.basis]}: ${r.driver}` : BASIS[r.basis], r.targets.map((t) => `${dept.get(t.departmentId)}${r.basis === "revenue" ? "" : ` ${Number(t.value)}${r.basis === "percent" ? "%" : ""}`}`).join(", "), <span key="a" className="flex justify-end gap-2"><Link className="btn" href={`?rule=${r.id}`}>Work out</Link>{edit && <ActionButton variant="danger" action={removeAllocationAction.bind(null, r.id)} confirm={`Remove the rule "${r.name}"? Allocations already posted stay.`}>Remove</ActionButton>}</span>])} /></Card>
+    {rule && period && <Card className="mt-4" title={`${rule.name}, ${period.name}`} actions={<form className="flex items-end gap-2"><input type="hidden" name="rule" value={rule.id} /><Field label="Month"><select name="period" defaultValue={period.id} className="select">{lk.periods.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</select></Field><button className="btn">Show</button></form>}>
+      {typeof p === "string" ? <div className="p-4"><Notice>{p}</Notice></div> : p && <><Tbl head={["Code", "Account", "#Cost in the month", "#Shared out", ...rule.targets.map((t) => `#${dept.get(t.departmentId)}`)]} empty="This department had no such costs in this month." rows={p.parts.map((l) => [l.code, l.name, <Money key="c" value={l.amount} />, <Money key="o" value={l.out} />, ...l.shares.map((s) => <Money key={s.departmentId} value={s.amount} />)])} foot={["", "Total", "", <Money key="t" value={p.total} />, ...rule.targets.map(() => "")]} />
+        {edit && p.parts.length > 0 && <div className="flex justify-end border-t border-line p-4"><ActionButton variant="primary" action={runAllocationAction.bind(null, rule.id, period.id)} confirm={`Post this allocation for ${period.name}?`}>Post allocation</ActionButton></div>}</>}</Card>}
+    <Card className="mt-4" title="Posted"><Tbl head={["Month", "Rule", "Journal", "#Shared out", "", ""]} empty="Nothing posted yet." rows={x.runs.map(({ r, rule: name, period: m, journal }) => [m, name, <Link key="j" className="link code" href={`/gl/journals/${r.journalId}`}>{journal}</Link>, <Money key="a" value={r.amount} />, r.reversedOn ? <Badge key="b">reversed</Badge> : "", !r.reversedOn && edit ? <ActionButton key="u" action={reverseAllocationAction.bind(null, r.id)} prompt="Why is it being reversed?">Reverse</ActionButton> : ""])} /></Card>
+    {edit && <Card className="mt-4" title="New rule"><LinesForm key={x.rules.length} total={false} columns={[{ key: "departmentId", label: "Share with", type: "select", width: "260px", options: opts(lk.departments).map((o) => ({ value: String(o.value), label: o.label })) }, { key: "value", label: "Percent or units", type: "amount" }]} blank={{ departmentId: "", value: "" }} action={saveAllocationAction} submitLabel="Save rule" redirectTo="/cost/allocations"><div className="p-4"><Grid><Inp name="name" label="Name" required hint="Head office rent" /><Sel name="sourceDepartmentId" label="Department giving the cost" required options={opts(lk.departments)} /><Inp name="accountFrom" label="First account" value="6000" required /><Inp name="accountTo" label="Last account" value="6999" required /><Sel name="basis" label="Share it on" blank={null} value="percent" options={Object.entries(BASIS).map(([value, label]) => ({ value, label }))} /><Inp name="driver" label="Driver, if units" hint="Headcount, floor area, hours" /></Grid></div></LinesForm></Card>}
+  </>);
+}

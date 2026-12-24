@@ -15,6 +15,76 @@
       "when": 1797834264877,
       "tag": "0001_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797836825600,
+      "tag": "0002_ebs_fa_cm_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797840231134,
+      "tag": "0003_mfa_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797851015554,
+      "tag": "0004_approvals_tax_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797853700922,
+      "tag": "0005_recurring_journals",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798012344016,
+      "tag": "0006_enterprise_modules",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798014290373,
+      "tag": "0007_stock",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798015373771,
+      "tag": "0008_payroll",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798022220303,
+      "tag": "0009_financial_features",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798031792966,
+      "tag": "0010_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798104419372,
+      "tag": "0011_uploads",
+      "breakpoints": true
     }
   ]
 }

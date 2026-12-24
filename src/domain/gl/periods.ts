@@ -1,5 +1,5 @@
-import { and, eq, gte, lte, inArray } from "drizzle-orm";
-import { fiscalYears, periods, taxPeriods } from "@/db/schema";
+import { and, eq, gte, isNull, lte, inArray } from "drizzle-orm";
+import { closeTasks, fiscalYears, periods, taxPeriods } from "@/db/schema";
 import type { Tx } from "@/db/client";
 import type { Ctx } from "../core/context";
 import { DomainError, assert } from "../core/errors";
@@ -39,7 +39,7 @@ export async function createFiscalYear(tx: Tx, companyId: number, startYear: num
 export async function periodForDate(tx: Tx, companyId: number, date: string) {
   const [p] = await tx.select().from(periods)
     .where(and(eq(periods.companyId, companyId), lte(periods.startDate, date), gte(periods.endDate, date)));
-  if (!p) throw new DomainError(`No accounting period exists for ${date}. Create the fiscal year first.`, "no_period");
+  if (!p) throw new DomainError(`No accounting period exists for ${date}. An administrator can add the year in Open and close periods.`, "no_period");
   return p;
 }
 
@@ -62,6 +62,9 @@ export async function closePeriod(ctx: Ctx, periodId: number) {
     const [p] = await tx.select().from(periods).where(and(eq(periods.id, periodId), eq(periods.companyId, ctx.companyId)));
     assert(p, "Period not found");
     assert(p.status === "open", `Period ${p.name} is already closed.`);
+    // Once a month-end close has been started for the month, its tasks have to be finished first.
+    const left = await tx.select({ title: closeTasks.title }).from(closeTasks).where(and(eq(closeTasks.companyId, ctx.companyId), eq(closeTasks.periodId, periodId), isNull(closeTasks.doneAt)));
+    assert(!left.length, `The month-end close of ${p.name} has ${left.length} task(s) left: ${left.slice(0, 3).map((t) => t.title).join(", ")}${left.length > 3 ? "…" : ""}.`);
     await tx.update(periods).set({ status: "closed" }).where(eq(periods.id, periodId));
     await audit(tx, ctx, { entity: "period", entityId: periodId, action: "close", oldValues: { status: "open" }, newValues: { status: "closed" } });
   });
@@ -102,6 +105,18 @@ export async function assertTaxPeriodsOpen(tx: Tx, companyId: number, periodId: 
       `The ${blocked.map((b) => b.jurisdiction).join(", ")} sales tax period is ${blocked[0].status}. ` +
       `Record this as an adjustment in a later open period.`, "tax_period_locked");
   }
+}
+
+/** Reopen a filed or locked return for amendment. Only runs from an approved request (approvals.ts). */
+export async function unlockTaxPeriod(ctx: Ctx, periodId: number, j: TaxJurisdiction, reason: string) {
+  requirePermission(ctx, "approval.decide");
+  return ctx.db.transaction(async (tx) => {
+    const from = await getTaxPeriodStatus(tx, ctx.companyId, periodId, j);
+    assert(from === "filed" || from === "locked", `The ${j} return is ${from.replace("_", " ")}, so there is nothing to unlock.`);
+    await tx.update(taxPeriods).set({ status: "in_preparation" })
+      .where(and(eq(taxPeriods.companyId, ctx.companyId), eq(taxPeriods.periodId, periodId), eq(taxPeriods.jurisdiction, j)));
+    await audit(tx, ctx, { entity: "tax_period", entityId: periodId, action: "unlock", oldValues: { jurisdiction: j, status: from }, newValues: { jurisdiction: j, status: "in_preparation" }, reason });
+  });
 }
 
 export async function advanceTaxPeriod(ctx: Ctx, periodId: number, j: TaxJurisdiction, to: TaxPeriodStatus, cprNo?: string) {

@@ -11,6 +11,23 @@ import { eq } from "drizzle-orm";
 import type { DB } from "./client";
 import * as s from "./schema";
 import { createFiscalYear } from "@/domain/gl/periods";
+import { hashPassword } from "@/domain/core/passwords";
+import { DEFAULT_RESPONSIBILITIES } from "@/lib/responsibilities";
+import { seedPayroll } from "@/domain/pay/people";
+
+/**
+ * Password given to the seeded users. Local development only: set SEED_DEMO_PASSWORD to override.
+ * Production seeding refuses to run without SEED_DEMO_PASSWORD so no known password ships.
+ */
+const DEV_DEMO_PASSWORD = "Asani-Demo-2026";
+function seedPassword() {
+  const fromEnv = process.env.SEED_DEMO_PASSWORD;
+  if (fromEnv) return fromEnv;
+  if (process.env.NODE_ENV === "production" || process.env.DATABASE_URL) {
+    throw new Error("Set SEED_DEMO_PASSWORD before seeding a shared or production database.");
+  }
+  return DEV_DEMO_PASSWORD;
+}
 
 type Tag = (typeof s.taxTag.enumValues)[number];
 const TAGS: Record<string, Tag> = {
@@ -62,19 +79,25 @@ export async function seedCompany(db: DB, opts: { demo?: boolean; fiscalStartYea
     }).returning();
     const companyId = co.id;
 
+    const passwordHash = await hashPassword(seedPassword());
     const users = await tx.insert(s.users).values([
-      { companyId, name: "Areeba Admin", email: "admin@example.com", role: "admin" },
-      { companyId, name: "Sana Accountant", email: "accountant@example.com", role: "accountant" },
-      { companyId, name: "Bilal Approver", email: "approver@example.com", role: "approver" },
-      { companyId, name: "Tariq Tax", email: "tax@example.com", role: "tax_filer" },
+      { companyId, name: "Areeba Admin", email: "admin@example.com", role: "admin", passwordHash },
+      { companyId, name: "Sana Accountant", email: "accountant@example.com", role: "accountant", passwordHash },
+      { companyId, name: "Bilal Approver", email: "approver@example.com", role: "approver", passwordHash },
+      { companyId, name: "Tariq Tax", email: "tax@example.com", role: "tax_filer", passwordHash },
     ]).returning();
+    await tx.insert(s.userResponsibilities).values(users.flatMap((u) => (DEFAULT_RESPONSIBILITIES[u.role] ?? []).map((code) => ({ userId: u.id, code }))));
 
     await tx.insert(s.locations).values([
       { companyId, code: "KHI", name: "Karachi head office", province: "sindh" },
       { companyId, code: "LHE", name: "Lahore branch", province: "punjab" },
     ]);
     await tx.insert(s.departments).values([
-      { companyId, code: "ADM", name: "Administration" }, { companyId, code: "SAL", name: "Sales" }, { companyId, code: "OPS", name: "Operations" },
+      { companyId, code: "HR", name: "Human Resources" },
+      { companyId, code: "OPS", name: "Operations" },
+      { companyId, code: "FIN", name: "Finance" },
+      { companyId, code: "PROC", name: "Procurement" },
+      { companyId, code: "IT", name: "Information Technology" },
     ]);
 
     const chart = loadChartCsv();
@@ -90,6 +113,7 @@ export async function seedCompany(db: DB, opts: { demo?: boolean; fiscalStartYea
       return a.id;
     };
 
+    await seedPayroll(tx, companyId);
     await createFiscalYear(tx, companyId, opts.fiscalStartYear ?? 2026, 7);
 
     // ── Tax codes (illustrative rates from the Dec-2026 research report — VERIFY before production) ──
@@ -140,6 +164,25 @@ export async function seedCompany(db: DB, opts: { demo?: boolean; fiscalStartYea
     await tx.insert(s.bankAccounts).values([
       { companyId, name: "Meezan Bank — Current (PKR)", bankName: "Meezan Bank", iban: "PK36MEZN0001234567890123", glAccountId: acc("1030") },
       { companyId, name: "Petty cash — Karachi", glAccountId: acc("1020") },
+      { companyId, name: "Cash in hand — Karachi", glAccountId: acc("1010") },
+    ]);
+
+    // ── Asset categories. Book lives are policy choices; tax rates follow the Income Tax Ordinance 2001
+    //    Third Schedule as commonly applied [verify with your tax adviser]. Land and CWIP are not depreciated. ──
+    const ac = (code: string, name: string, asset: string, accum: string | null, method: "straight_line" | "reducing_balance" | "none",
+      lifeMonths: number | null, rbRate: string | null, taxRate: string | null, expense = "6400") => ({
+      companyId, code, name, assetAccountId: acc(asset), accumAccountId: accum ? acc(accum) : null,
+      expenseAccountId: method === "none" ? null : acc(expense), method, lifeMonths, rbRate, taxRate });
+    await tx.insert(s.assetCategories).values([
+      ac("LAND", "Land", "1500", null, "none", null, null, null),
+      ac("BUILDING", "Buildings", "1510", "1600", "straight_line", 240, null, "10"),
+      ac("PLANT", "Plant and machinery", "1520", "1610", "straight_line", 120, null, "15"),
+      ac("FURNITURE", "Furniture and fixtures", "1530", "1620", "straight_line", 60, null, "15"),
+      ac("OFFICE", "Office equipment", "1540", "1630", "straight_line", 60, null, "15"),
+      ac("IT", "Computers and IT equipment", "1550", "1640", "straight_line", 36, null, "30"),
+      ac("VEHICLE", "Vehicles", "1560", "1650", "reducing_balance", null, "20", "15"),
+      ac("CWIP", "Capital work in progress", "1570", null, "none", null, null, null),
+      ac("SOFTWARE", "Software and intangibles", "1580", "1660", "straight_line", 60, null, "25", "6410"),
     ]);
 
     if (opts.demo !== false) {

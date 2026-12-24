@@ -1,0 +1,22 @@
+import Link from "next/link";
+import { getCtx } from "@/lib/session";
+import { formLookups } from "@/lib/lookups";
+import { can } from "@/domain/core/permissions";
+import { listEvents, listHubRules } from "@/domain/gl/hub";
+import { ignoreEventAction, importEventsAction, retryEventsAction, saveHubRuleAction, stopHubRuleAction } from "@/app/module-actions";
+import { ActionButton } from "@/components/client";
+import { ImportForm, LinesForm } from "@/components/fields";
+import { Grid, Inp, Tbl } from "@/components/kit";
+import { Badge, Card, PageHeader, fmtDate } from "@/components/ui";
+
+const TONE = { posted: "good", error: "bad", new: "warn", ignored: "neutral" } as const, FILTERS = [["", "All"], ["error", "Need attention"], ["posted", "Posted"], ["ignored", "Ignored"]];
+export default async function Hub({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+  const ctx = await getCtx(), status = (await searchParams).status || undefined, [rules, ev, lk] = await Promise.all([listHubRules(ctx), listEvents(ctx, status), formLookups(ctx)]), edit = can(ctx, "hub.manage"), waiting = (ev.counts.error ?? 0) + (ev.counts.new ?? 0);
+  return (<>
+    <PageHeader title="Accounting hub" subtitle="Turn events from other systems (a till, an online shop) into journals by rule. The same event is never posted twice." actions={edit && waiting > 0 && <ActionButton variant="primary" action={retryEventsAction}>Try {waiting} again</ActionButton>} />
+    <Card title="Rules"><Tbl head={["Event", "What it is", "Posts", ""]} empty="No rules yet. Add one below before sending events." rows={rules.map((r) => [<span key="c" className="code">{r.eventType}</span>, r.description, r.lines.map((l) => `${l.side === "debit" ? "Dr" : "Cr"} ${l.account} ${l.percent ? `${l.percent}% of ` : ""}${l.field}`).join(" · "), edit ? <ActionButton key="s" action={stopHubRuleAction.bind(null, r.id)} confirm={`Stop the rule for ${r.eventType}? New events of this kind will wait.`}>Stop</ActionButton> : ""])} /></Card>
+    <Card className="mt-4" title="Events" actions={<span className="flex gap-3 text-[13px]">{FILTERS.map(([k, l]) => <Link key={k} className={(status ?? "") === k ? "font-semibold" : "link"} href={`/gl/hub${k ? `?status=${k}` : ""}`}>{l}{k && ev.counts[k] ? ` (${ev.counts[k]})` : ""}</Link>)}</span>}><Tbl head={["Event", "Reference", "Date", "From", "Status", "Journal or problem", ""]} empty="No events here." rows={ev.rows.map(({ e, journal }) => [<span key="c" className="code">{e.eventType}</span>, e.reference, fmtDate(e.eventDate), e.source, <Badge key="b" tone={TONE[e.status as keyof typeof TONE]}>{e.status}</Badge>, journal ? <Link key="j" className="link code" href={`/gl/journals/${e.journalId}`}>{journal}</Link> : e.error ?? "", edit && ["new", "error"].includes(e.status) ? <ActionButton key="i" action={ignoreEventAction.bind(null, e.id)} prompt="Why should this event be ignored?">Ignore</ActionButton> : ""])} /></Card>
+    {edit && <><Card className="mt-4" title="Import events"><ImportForm action={importEventsAction} noun="event(s)" submitLabel="Import and post" placeholder={"type,reference,date,total,tax\nshop_sale,S-1001,2026-12-01,11800,1800"} /></Card>
+      <Card className="mt-4" title="New rule, or replace one"><LinesForm key={rules.length} total={false} minLines={2} columns={[{ key: "side", label: "Side", type: "select", options: [{ value: "debit", label: "Debit" }, { value: "credit", label: "Credit" }] }, { key: "account", label: "Account", type: "select", width: "300px", options: lk.accounts.filter((a) => !a.isControl).map((a) => ({ value: a.code, label: `${a.code} · ${a.name}` })) }, { key: "field", label: "Amount called", placeholder: "total" }, { key: "percent", label: "Percent of it", type: "amount", placeholder: "100" }, { key: "department", label: "Department", type: "select", options: lk.departments.map((d) => ({ value: d.code, label: d.name })) }]} blank={{ side: "", account: "", field: "", percent: "", department: "" }} action={saveHubRuleAction} submitLabel="Save rule" redirectTo="/gl/hub"><div className="p-4"><Grid><Inp name="eventType" label="Event type" required hint="shop_sale" /><Inp name="description" label="What it is" required className="md:col-span-2" hint="Online shop sale" /></Grid><p className="mt-2 text-[12px] text-muted">&ldquo;Amount called&rdquo; is the column or field name in the event. A negative amount posts to the other side.</p></div></LinesForm></Card></>}
+  </>);
+}

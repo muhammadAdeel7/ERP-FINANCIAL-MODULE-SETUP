@@ -3,18 +3,21 @@
  * reversing journals, and the rule that posted journals are never edited — only reversed.
  * Database triggers enforce the same rules a second time (drizzle/0001_integrity.sql).
  */
-import { and, eq, inArray, isNull, lte } from "drizzle-orm";
-import { accounts, journalLines, journals } from "@/db/schema";
+import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { accounts, items, journalLines, journals, projects } from "@/db/schema";
 import type { Tx } from "@/db/client";
 import type { Ctx } from "../core/context";
 import { DomainError, assert, translateDbError } from "../core/errors";
 import { audit } from "../core/audit";
+import { notifyDeclined } from "../notifications";
 import { nextNumber } from "../core/sequences";
 import { requirePermission } from "../core/permissions";
 import { D, round2, sum, toMoney } from "../money";
 import { fiscalYearForDate, openPeriodForDate } from "./periods";
+import { assertWithinBudget } from "./funds";
+import { clearSignOffs, signOff } from "../workflow";
 
-type Source = "manual" | "opening" | "ar" | "ap" | "cash" | "tax" | "reversal";
+type Source = "manual" | "opening" | "ar" | "ap" | "cash" | "tax" | "reversal" | "fa" | "schedule" | "expense" | "credit" | "close" | "fx" | "po" | "stock" | "payroll" | "alloc" | "jv" | "hub" | "revenue";
 type TaxType = (typeof journalLines.$inferInsert)["taxType"];
 type Jurisdiction = (typeof journalLines.$inferInsert)["jurisdiction"];
 
@@ -26,6 +29,7 @@ export interface JournalLineInput {
   description?: string | null;
   locationId?: number | null;
   departmentId?: number | null;
+  projectId?: number | null;
   partyId?: number | null;
   taxType?: TaxType | null;
   jurisdiction?: Jurisdiction | null;
@@ -40,12 +44,25 @@ export interface JournalInput {
   sourceDocType?: string | null;
   sourceDocId?: number | null;
   sourceDocNo?: string | null;
+  /** Tags every line that has no project of its own. */
+  projectId?: number | null;
 }
 
-const SUBLEDGER_SOURCES: Source[] = ["ar", "ap", "cash", "tax", "reversal"];
+const SUBLEDGER_SOURCES: Source[] = ["ar", "ap", "cash", "tax", "reversal", "fa", "schedule", "expense", "credit", "close", "fx", "po", "stock", "payroll", "alloc", "jv", "hub", "revenue"];
+
+/** Accounts kept by the stock records: only stock postings may touch them, or the two would stop agreeing. */
+const STOCK_SOURCES: Source[] = ["ar", "ap", "po", "stock", "reversal", "opening", "close"];
+export async function stockAccountIds(tx: Tx, companyId: number) {
+  return new Set((await tx.selectDistinct({ id: items.inventoryAccountId }).from(items).where(and(eq(items.companyId, companyId), eq(items.stocked, true)))).map((r) => r.id));
+}
+async function assertNotStock(tx: Tx, companyId: number, source: Source, accs: { id: number; code: string; name: string }[]) {
+  if (STOCK_SOURCES.includes(source)) return;
+  const kept = await stockAccountIds(tx, companyId), hit = accs.find((a) => kept.has(a.id));
+  if (hit) throw new DomainError(`Account ${hit.code} ${hit.name} is kept by the stock records. Use a stock entry (Inventory, Stock entries) instead.`, "control_account");
+}
 
 /** Resolve codes → ids, check every account, and normalise amounts. */
-async function prepareLines(tx: Tx, companyId: number, source: Source, lines: JournalLineInput[]) {
+export async function prepareLines(tx: Tx, companyId: number, source: Source, lines: JournalLineInput[]) {
   assert(lines.length >= 2, "A journal needs at least two lines.");
   const codes = lines.filter((l) => !l.accountId && l.accountCode).map((l) => l.accountCode!);
   const ids = lines.filter((l) => l.accountId).map((l) => l.accountId!);
@@ -72,11 +89,20 @@ async function prepareLines(tx: Tx, companyId: number, source: Source, lines: Jo
     })
     .filter((x) => x.debit.gt(0) || x.credit.gt(0));
 
+  await assertNotStock(tx, companyId, source, out.map((x) => x.acc));
   const dr = sum(out.map((x) => x.debit));
   const cr = sum(out.map((x) => x.credit));
   assert(out.length >= 2, "A journal needs at least two non-zero lines.");
   assert(dr.eq(cr), `Journal is not balanced: debits ${toMoney(dr)} vs credits ${toMoney(cr)} (difference ${toMoney(dr.minus(cr).abs())}).`);
   return out;
+}
+
+/** Nothing new may be charged to a closed project; corrections of what is already there may. */
+async function assertProjectsOpen(tx: Tx, companyId: number, ids: (number | null | undefined)[], source: Source) {
+  const want = [...new Set(ids.filter((x): x is number => !!x))]; if (!want.length) return;
+  const found = await tx.select().from(projects).where(and(eq(projects.companyId, companyId), inArray(projects.id, want)));
+  assert(found.length === want.length, "Project not found.");
+  const shut = found.find((p) => p.status === "closed"); assert(!shut || source === "reversal", `Project ${shut?.code} is closed. Reopen it first.`);
 }
 
 async function insertJournal(tx: Tx, ctx: Ctx, input: JournalInput & { reversalOfId?: number }, status: "draft" | "posted") {
@@ -85,6 +111,7 @@ async function insertJournal(tx: Tx, ctx: Ctx, input: JournalInput & { reversalO
   const period = await openPeriodForDate(tx, ctx.companyId, input.journalDate);
   const fy = await fiscalYearForDate(tx, ctx.companyId, input.journalDate);
   const prepared = await prepareLines(tx, ctx.companyId, source, input.lines);
+  await assertProjectsOpen(tx, ctx.companyId, [...prepared.map((p) => p.l.projectId), input.projectId], source);
   const number = await nextNumber(tx, ctx.companyId, "journal", fy.taxYear);
   const [j] = await tx.insert(journals).values({
     companyId: ctx.companyId, number, journalDate: input.journalDate, periodId: period.id, source,
@@ -94,10 +121,13 @@ async function insertJournal(tx: Tx, ctx: Ctx, input: JournalInput & { reversalO
   await tx.insert(journalLines).values(prepared.map((p, i) => ({
     journalId: j.id, lineNo: i + 1, accountId: p.acc.id,
     debit: p.debit.toFixed(2), credit: p.credit.toFixed(2),
-    description: p.l.description ?? null, locationId: p.l.locationId ?? null, departmentId: p.l.departmentId ?? null,
+    description: p.l.description ?? null, locationId: p.l.locationId ?? null, departmentId: p.l.departmentId ?? null, projectId: p.l.projectId ?? input.projectId ?? null,
     partyId: p.l.partyId ?? null, taxType: p.l.taxType ?? null, jurisdiction: p.l.jurisdiction ?? null,
   })));
   if (status === "posted") {
+    if (source !== "close" && source !== "reversal" && source !== "ar") { // the cost of a sale is not a spending decision
+      await assertWithinBudget(tx, ctx.companyId, input.journalDate, prepared.map((p) => ({ acc: p.acc, departmentId: p.l.departmentId ?? null, net: p.debit.minus(p.credit) })));
+    }
     await tx.update(journals).set({ status: "posted", postedBy: ctx.userId, postedAt: new Date() }).where(eq(journals.id, j.id));
   }
   return { ...j, status };
@@ -148,6 +178,8 @@ export async function approveJournal(ctx: Ctx, id: number) {
     const j = await loadOwn(tx, ctx, id);
     assert(j.status === "pending_approval", `Only journals pending approval can be approved (this one is ${j.status}).`);
     assert(j.createdBy !== ctx.userId, "You prepared this journal, so someone else must approve it (maker-checker).");
+    const [size] = await tx.select({ v: sql<string>`coalesce(sum(${journalLines.debit}), 0)` }).from(journalLines).where(eq(journalLines.journalId, id));
+    if (!(await signOff(tx, ctx, { document: "journal", id, entity: "journal", amount: size.v }))) return;
     await tx.update(journals).set({ status: "approved", approvedBy: ctx.userId, approvedAt: new Date() }).where(eq(journals.id, id));
     await audit(tx, ctx, { entity: "journal", entityId: id, action: "approve", oldValues: { status: j.status }, newValues: { status: "approved" } });
   });
@@ -158,9 +190,19 @@ export async function rejectJournal(ctx: Ctx, id: number, reason: string) {
   return ctx.db.transaction(async (tx) => {
     const j = await loadOwn(tx, ctx, id);
     assert(j.status === "pending_approval", "Only journals pending approval can be sent back.");
-    await tx.update(journals).set({ status: "draft" }).where(eq(journals.id, id));
+    await tx.update(journals).set({ status: "draft" }).where(eq(journals.id, id)); await clearSignOffs(tx, ctx, "journal", id);
     await audit(tx, ctx, { entity: "journal", entityId: id, action: "reject", oldValues: { status: j.status }, newValues: { status: "draft" }, reason });
+    await notifyDeclined(tx, ctx, { to: j.createdBy, what: `Journal ${j.number}`, reason, href: `/gl/journals/${id}` });
   });
+}
+
+/** The last checks before the ledger: an open month, stock accounts left alone, and the budget. */
+async function checkAndPost(tx: Tx, ctx: Ctx, j: typeof journals.$inferSelect) {
+  await openPeriodForDate(tx, ctx.companyId, j.journalDate);
+  const own = await tx.select({ line: journalLines, acc: accounts }).from(journalLines).innerJoin(accounts, eq(accounts.id, journalLines.accountId)).where(eq(journalLines.journalId, j.id));
+  await assertNotStock(tx, ctx.companyId, j.source, own.map((o) => o.acc));
+  await assertWithinBudget(tx, ctx.companyId, j.journalDate, own.map(({ line, acc }) => ({ acc, departmentId: line.departmentId, net: D(line.debit).minus(line.credit) })));
+  await tx.update(journals).set({ status: "posted", postedBy: ctx.userId, postedAt: new Date() }).where(eq(journals.id, j.id));
 }
 
 export async function postJournal(ctx: Ctx, id: number) {
@@ -169,9 +211,30 @@ export async function postJournal(ctx: Ctx, id: number) {
     return await ctx.db.transaction(async (tx) => {
       const j = await loadOwn(tx, ctx, id);
       assert(j.status === "approved", `Only approved journals can be posted (this one is ${j.status}).`);
-      await openPeriodForDate(tx, ctx.companyId, j.journalDate);
-      await tx.update(journals).set({ status: "posted", postedBy: ctx.userId, postedAt: new Date() }).where(eq(journals.id, id));
+      await checkAndPost(tx, ctx, j);
       await audit(tx, ctx, { entity: "journal", entityId: id, action: "post", oldValues: { status: j.status }, newValues: { status: "posted" } });
+    });
+  } catch (e) { translateDbError(e); }
+}
+
+/** A journal from a bulk upload: created and posted in one step, without approval. */
+export async function createUploadedJournal(ctx: Ctx, input: JournalInput) {
+  requirePermission(ctx, "journal.create"); requirePermission(ctx, "journal.post");
+  try {
+    return await ctx.db.transaction(async (tx) => {
+      const j = await insertJournal(tx, ctx, { ...input, source: "manual" }, "posted");
+      await audit(tx, ctx, { entity: "journal", entityId: j.id, action: "post", newValues: { number: j.number, ...input }, reason: "Bulk upload. Bulk uploads need no approval" }); return j;
+    });
+  } catch (e) { translateDbError(e); }
+}
+/** The same for journals uploaded earlier that still wait. Bulk uploads skip approval: whoever uploads the file posts it. Every other rule of posting still applies, and the history says why nobody approved. */
+export async function postUploadedJournal(ctx: Ctx, id: number, why: string) {
+  requirePermission(ctx, "journal.create"); requirePermission(ctx, "journal.post");
+  try {
+    return await ctx.db.transaction(async (tx) => {
+      const j = await loadOwn(tx, ctx, id); assert(j.source === "manual" && ["draft", "pending_approval", "approved"].includes(j.status), `Journal ${j.number} is already ${j.status}.`);
+      await checkAndPost(tx, ctx, j); await clearSignOffs(tx, ctx, "journal", id);
+      await audit(tx, ctx, { entity: "journal", entityId: id, action: "post", oldValues: { status: j.status }, newValues: { status: "posted" }, reason: j.status === "approved" ? why : `${why}. Bulk uploads need no approval` });
     });
   } catch (e) { translateDbError(e); }
 }
@@ -200,7 +263,7 @@ export async function reverseJournalTx(tx: Tx, ctx: Ctx, id: number, reversalDat
     sourceDocType: j.sourceDocType, sourceDocId: j.sourceDocId, sourceDocNo: j.sourceDocNo, reversalOfId: j.id,
     lines: lines.map((l) => ({
       accountId: l.accountId, debit: l.credit, credit: l.debit, description: l.description,
-      locationId: l.locationId, departmentId: l.departmentId, partyId: l.partyId, taxType: l.taxType, jurisdiction: l.jurisdiction,
+      locationId: l.locationId, departmentId: l.departmentId, projectId: l.projectId, partyId: l.partyId, taxType: l.taxType, jurisdiction: l.jurisdiction,
     })),
   }, "posted");
   await tx.update(journals).set({ status: "reversed", reversedById: rev.id }).where(eq(journals.id, j.id));

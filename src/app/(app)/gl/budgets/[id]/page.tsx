@@ -1,0 +1,46 @@
+import { Fragment } from "react";
+import { notFound } from "next/navigation";
+import { getCtx } from "@/lib/session";
+import { formLookups } from "@/lib/lookups";
+import { can } from "@/domain/core/permissions";
+import { CONTROL_LABEL, SCENARIOS, budgetReport } from "@/domain/budgets";
+import { D } from "@/domain/money";
+import { approveBudgetAction, budgetControlAction, deleteBudgetAction, freezeBudgetAction, importBudgetAction, returnBudgetAction, setBudgetRowAction, submitBudgetAction, transferBudgetAction } from "@/app/enterprise-actions";
+import { ActionButton, SubmitForm } from "@/components/client";
+import { AccountField, ImportForm } from "@/components/fields";
+import { RecordHistory } from "@/components/history";
+import { Badge, Card, Field, Money, Notice, PageHeader, Stat, Status } from "@/components/ui";
+
+const GROUPS = [["Revenue", ["revenue"]], ["Costs", ["cost_of_sales", "operating_expense"]], ["Other and tax", ["other", "income_tax"]]] as const;
+
+export default async function BudgetPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ through?: string; view?: string }> }) {
+  const id = Number((await params).id) || 0, sp = await searchParams, ctx = await getCtx(), r = await budgetReport(ctx, id, Number(sp.through) || undefined).catch(() => null); if (!r) notFound();
+  const lk = await formLookups(ctx), b = r.budget, draft = b.status === "draft" && can(ctx, "budget.manage"), decide = can(ctx, "budget.approve"), months = sp.view === "months";
+  const pl = lk.accounts.filter((a) => ["revenue", "cost_of_sales", "operating_expense", "other", "income_tax"].includes(a.class)), dept = <><option value="">All departments together</option>{lk.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</>;
+  return (<>
+    <PageHeader title={b.name} subtitle={<>{r.fy.code} · {SCENARIOS[b.scenario as keyof typeof SCENARIOS]} · version {b.version} · {CONTROL_LABEL[b.control]} · <Status value={b.status} /> {b.isFrozen && <Badge>frozen</Badge>}</>} actions={<>
+      {draft && <ActionButton action={deleteBudgetAction.bind(null, id)} variant="danger" confirm="Delete this draft budget?" redirectTo="/gl/budgets">Delete draft</ActionButton>}{draft && <ActionButton action={submitBudgetAction.bind(null, id)} variant="primary">Submit for approval</ActionButton>}
+      {b.status === "submitted" && decide && b.createdBy !== ctx.userId && <><ActionButton action={returnBudgetAction.bind(null, id)} prompt="What needs to change?">Send back</ActionButton><ActionButton action={approveBudgetAction.bind(null, id)} variant="primary" confirm="Approve this budget? It replaces the approved version for the same year and scenario.">Approve</ActionButton></>}
+      {b.status === "approved" && decide && <ActionButton action={freezeBudgetAction.bind(null, id, !b.isFrozen)}>{b.isFrozen ? "Unfreeze" : "Freeze"}</ActionButton>}</>} />
+    {b.status === "submitted" && (!decide || b.createdBy === ctx.userId) && <div className="mb-4"><Notice tone="info">Sent for approval. An approver must approve this budget before it is used.</Notice></div>}
+    <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4"><Stat label="Revenue to date" value={<Money value={r.revenue.actual} />} hint={<>Budget <Money value={r.revenue.budget} /></>} /><Stat label="Costs to date" value={<Money value={r.cost.actual} />} hint={<>Budget <Money value={r.cost.budget} /></>} /><Stat label="On open purchase orders" value={<Money value={r.cost.committed} />} /><Stat label="Costs forecast for the year" value={<Money value={r.cost.forecast} />} hint={<>Budget <Money value={r.cost.year} /></>} /></div>
+    <Card title={months ? "Budget by month" : `Budget against actual, to ${r.through.name}`} actions={<span className="flex items-center gap-3 text-[12.5px]"><a className="link" href={`?view=${months ? "" : "months"}`}>{months ? "Compare with actual" : "Show months"}</a><a className="link" href={`/export/budget?id=${id}&through=${r.through.id}`}>Export CSV</a></span>}>
+      {!months && <form className="flex items-end gap-2 border-b border-line px-4 py-3"><Field label="To the end of"><select name="through" className="select" defaultValue={r.through.id}>{r.periods.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field><button className="btn">Show</button></form>}
+      <div className="overflow-x-auto"><table className="table"><thead><tr><th>Account</th><th>Department</th>{months ? r.periods.map((p) => <th key={p.id} className="num">{p.name.slice(0, 3)}</th>) : <><th className="num">Budget to date</th><th className="num">Actual</th><th className="num">On order</th><th className="num">Left / better by</th><th className="num">%</th></>}<th className="num">Full year</th>{!months && <th className="num">Forecast</th>}</tr></thead>
+        <tbody>{r.rows.length === 0 && <tr><td colSpan={16} className="py-6 text-center text-muted">No lines yet. Add accounts below or paste them from a spreadsheet.</td></tr>}
+          {GROUPS.map(([g, cls]) => { const rows = r.rows.filter((x) => (cls as readonly string[]).includes(x.cls)); return rows.length > 0 && <Fragment key={g}><tr><td colSpan={16} className="bg-paper text-[12px] font-semibold text-navy">{g}</td></tr>
+            {rows.map((x) => <tr key={`${x.accountId}:${x.departmentId}`}><td><span className="code text-muted">{x.code}</span> {x.name}{x.unbudgeted && <> <Badge>not budgeted</Badge></>}</td><td>{x.department}</td>
+              {months ? x.months.map((m, i) => <td key={i} className="num"><Money value={m} blankZero /></td>) : <><td className="num"><Money value={x.budget} /></td><td className="num"><Money value={x.actual} /></td><td className="num"><Money value={x.committed} blankZero /></td><td className={`num ${D(x.variance).lt(0) ? "text-bad" : ""}`}><Money value={x.variance} /></td><td className="num">{x.pct == null ? "" : `${x.pct}%`}</td></>}
+              <td className="num"><Money value={x.year} /></td>{!months && <td className="num"><Money value={x.forecast} /></td>}</tr>)}</Fragment>; })}</tbody></table></div></Card>
+    {draft && <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <Card title="Add or replace a line"><SubmitForm action={setBudgetRowAction.bind(null, id)} submitLabel="Save line" className="p-4"><div className="grid grid-cols-2 gap-3"><Field label="Account"><AccountField name="accountId" accounts={pl} /></Field><Field label="Department"><select name="departmentId" className="select">{dept}</select></Field><Field label="Amount for the year, spread evenly"><input name="annual" inputMode="decimal" className="input num" /></Field></div>
+        <details className="mt-3"><summary className="link cursor-pointer text-[13px]">Or enter each month (leave the yearly amount blank)</summary><div className="mt-2 grid grid-cols-3 gap-2 md:grid-cols-4">{r.periods.map((p, i) => <Field key={p.id} label={p.name}><input name={`m${i}`} inputMode="decimal" className="input num" /></Field>)}</div></details></SubmitForm></Card>
+      <Card title="Paste from a spreadsheet"><p className="px-4 pt-3 text-[13px] text-muted">One row per account: account code, department code (may be blank), then the yearly amount or 12 monthly amounts. A row replaces what was there for that account and department.</p><ImportForm action={importBudgetAction.bind(null, id)} submitLabel="Import lines" noun="line(s)" placeholder={"6100,FIN,1200000\n6260,IT,50000,50000,50000,50000,50000,50000,50000,50000,50000,50000,50000,50000"} /></Card></div>}
+    {b.status === "approved" && decide && <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
+      {!b.isFrozen && <Card title="Move budget between lines"><SubmitForm action={transferBudgetAction.bind(null, id)} submitLabel="Move budget" resetOnSuccess className="p-4"><div className="grid grid-cols-2 gap-3">
+        <Field label="From"><select name="from" className="select">{r.rows.filter((x) => !x.unbudgeted).map((x) => <option key={`${x.accountId}:${x.departmentId}`} value={`${x.accountId}:${x.departmentId ?? ""}`}>{x.code} {x.name}{x.department && `, ${x.department}`}</option>)}</select></Field><Field label="Month"><select name="periodId" className="select" defaultValue={r.through.id}>{r.periods.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+        <Field label="To account"><AccountField name="toAccountId" accounts={pl} /></Field><Field label="To department"><select name="toDepartmentId" className="select">{dept}</select></Field><Field label="Amount (Rs)"><input name="amount" inputMode="decimal" className="input num" required /></Field><Field label="Reason"><input name="reason" className="input" required /></Field></div></SubmitForm></Card>}
+      <Card title="When spending passes the budget"><SubmitForm action={budgetControlAction.bind(null, id)} className="p-4"><Field label="Do this"><select name="control" className="select" defaultValue={b.control}>{Object.entries(CONTROL_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field><p className="mt-2 text-[12.5px] text-muted">Refusing applies to journals, bills, goods received and claims charged to a budgeted cost account.</p></SubmitForm></Card></div>}
+    <RecordHistory ctx={ctx} entity="budget" id={id} />
+  </>);
+}

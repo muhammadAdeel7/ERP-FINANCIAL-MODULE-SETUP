@@ -59,7 +59,8 @@ describe("journal engine", () => {
 describe("period control", () => {
   it("closed periods reject postings; reopening needs admin and a logged reason", async () => {
     const nov = await t.period("2026-11");
-    await closePeriod(t.accountant, nov.id);
+    await expect(closePeriod(t.accountant, nov.id)).rejects.toThrow(/not allowed/);
+    await closePeriod(t.admin, nov.id);
     await expect(createJournal(t.accountant, { journalDate: "2026-11-15", description: "late", lines: [{ accountCode: "6200", debit: 1 }, { accountCode: "1020", credit: 1 }] })).rejects.toThrow(/closed/);
     await expect(reopenPeriod(t.accountant, nov.id, "auditor adjustment needed")).rejects.toThrow(/not allowed/);
     await expect(reopenPeriod(t.admin, nov.id, "short")).rejects.toThrow(/reason/);
