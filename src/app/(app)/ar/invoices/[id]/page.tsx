@@ -62,7 +62,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           <dt className="text-muted">Status</dt><dd><Status value={inv.einvoiceStatus} /></dd>
           <dt className="text-muted">FBR number</dt><dd className="code break-all">{inv.fbrInvoiceNo ?? "—"}</dd>
           <dt className="text-muted">QR payload</dt><dd className="code break-all text-[11.5px]">{inv.qrPayload ?? "—"}</dd>
-          <dt className="text-muted">Provider</dt><dd className="text-muted">Simulated sandbox (PRAL connector: roadmap phase 3)</dd>
+          <dt className="text-muted">Provider</dt><dd className="text-muted">Demo connection. The answer is simulated until FBR is set up</dd>
         </dl></Card>
       </div>
 

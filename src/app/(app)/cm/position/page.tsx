@@ -24,7 +24,7 @@ export default async function Position({ searchParams }: { searchParams: Promise
             <td>{p.lastStatement ? <Link className="link" href={`/cm/statements/${p.lastStatement.id}`}>{p.lastStatement.statementNo} · {fmtDate(p.lastStatement.statementDate)}</Link> : <span className="text-muted">none</span>}</td>
             <td className="num">{p.lastStatement ? <Money value={p.lastStatement.closingBalance} /> : ""}</td><td className="num"><Money value={p.book} /></td>
             <td>{p.unreconciled ? <Badge tone="warn">{p.unreconciled}</Badge> : <Badge tone="good">0</Badge>}</td><td><Link className="link" href={`?asOf=${asOf}&bank=${p.bank.id}`}>Reconciliation</Link></td></tr>)}</tbody>
-          <tfoot><tr><td colSpan={4}>Total cash and bank</td><td className="num"><Money value={sum(pos.map((p) => p.book)).toFixed(2)} /></td><td colSpan={2}></td></tr></tfoot>
+          <tfoot><tr><td colSpan={4}>Total of these accounts</td><td className="num"><Money value={sum(pos.map((p) => p.book)).toFixed(2)} /></td><td colSpan={2}></td></tr></tfoot>
         </table>
       </Card>
       {rec && (

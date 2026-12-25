@@ -89,7 +89,7 @@ export async function submitEInvoice(ctx: Ctx, invoiceId: number, provider: EInv
   const payload = await buildPayload(ctx, invoiceId);
   if (!(payload.items as unknown[]).length) {
     await ctx.db.update(arInvoices).set({ einvoiceStatus: "not_required" }).where(eq(arInvoices.id, invoiceId));
-    return { status: "not_required" as const, note: "No goods lines: FBR e-invoice not required (services go to the provincial authority — Phase 4)." };
+    return { status: "not_required" as const, note: "No goods lines: FBR e-invoice not required (services go to the provincial authority)." };
   }
   const key = `${ctx.companyId}:ar_invoice:${invoiceId}`;
   // Idempotency: never submit again once accepted under this key.

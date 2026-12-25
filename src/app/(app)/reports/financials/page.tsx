@@ -24,7 +24,7 @@ export default async function Financials({ searchParams }: { searchParams: Promi
   const bs = await balanceSheet(ctx, to, from);
   const row = (label: string, v: string, c?: string, strong = false) => <tr className={strong ? "font-semibold" : ""}><td>{label}</td><td className="num"><Money value={v} /></td>{cis && <td className="num text-muted"><Money value={c ?? 0} /></td>}</tr>;
   return (<>
-    <PageHeader title="Financial statements" subtitle="IFRS-style layout from posted data, with an optional comparative period. Notes and Companies Act 2017 formats: roadmap phase 7." />
+    <PageHeader title="Financial statements" subtitle="Profit or loss and financial position from posted entries. Add comparative dates to compare two periods." />
     <form className="mb-4 flex flex-wrap items-end gap-2">
       <label><span className="label">From</span><input type="date" name="from" defaultValue={from} className="input" /></label>
       <label><span className="label">To</span><input type="date" name="to" defaultValue={to} className="input" /></label>
