@@ -72,14 +72,15 @@ export default async function Forbidden() {
   }
 
   const path = (await headers()).get("x-erp-path");
+  const board = path?.startsWith("/dashboards");
   return (
     <AuthShell>
       <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-bad-soft text-bad" aria-hidden>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z" /><path d="M9.5 9.5l5 5M14.5 9.5l-5 5" /></svg>
       </div>
-      <h2 className="auth-title">This function is not in your responsibilities</h2>
+      <h2 className="auth-title">{board ? "You cannot open the dashboards" : "This function is not in your responsibilities"}</h2>
       {path && <p className="mt-1 font-mono text-[12.5px] text-muted">{path}</p>}
-      <p className="mt-3 text-[14px] text-muted">Ask an administrator to add the responsibility in Setup → Users if you need it.</p>
+      <p className="mt-3 text-[14px] text-muted">{board ? "Only administrators and accountants can see the financial dashboards." : "Ask an administrator to add the responsibility in Setup → Users if you need it."}</p>
       <Link href="/" className="mt-5 auth-btn">Back to Home</Link>
     </AuthShell>
   );

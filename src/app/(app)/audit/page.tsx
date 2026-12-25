@@ -64,6 +64,7 @@ const KINDS: Record<string, { label: string; one: string; href?: string }> = {
   audit_engagement: { label: "Audits", one: "Audit", href: "/audits/" },
   plan: { label: "Scenarios", one: "Scenario" },
   saved_report: { label: "Saved reports", one: "Saved report" },
+  dashboard: { label: "Dashboards", one: "Dashboard" },
   register_record: { label: "Registers", one: "Register entry" },
   cash_count: { label: "Cash counts", one: "Cash count" },
   approval_rule: { label: "Approval rules", one: "Approval rule" },

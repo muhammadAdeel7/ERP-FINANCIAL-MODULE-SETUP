@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
-  accounts, auditLog, consAdjustments, consEntities, hubRules, items, jvEntries, parties, planScenarios, recurringInvoices, recurringJournals, registerRecords, savedReports, uploads, users, whtCategories,
+  accounts, auditLog, consAdjustments, consEntities, hubRules, items, jvEntries, parties, planScenarios, recurringInvoices, recurringJournals, registerRecords, dashboards, savedReports, uploads, users, whtCategories,
 } from "@/db/schema";
 import type { Tx } from "@/db/client";
 import { readTable } from "@/lib/read-table";
@@ -246,6 +246,7 @@ async function usedInTemplates(tx: Tx, ctx: Ctx, kind: string, ids: Set<number>,
     ["a recurring invoice", await tx.select({ v: recurringInvoices.lines }).from(recurringInvoices).where(eq(recurringInvoices.companyId, co))],
     ["an accounting hub rule", await tx.select({ v: hubRules.lines }).from(hubRules).where(eq(hubRules.companyId, co))],
     ["a saved report", await tx.select({ v: savedReports.definition }).from(savedReports).where(eq(savedReports.companyId, co))],
+    ["a dashboard", (await tx.select({ v: dashboards.definition }).from(dashboards).where(eq(dashboards.companyId, co))).map((d) => d.v.filters)],
     ["a forecast scenario", await tx.select({ v: planScenarios.drivers }).from(planScenarios).where(eq(planScenarios.companyId, co))],
     ["a group company", await tx.select({ v: consEntities.accountMap }).from(consEntities).where(eq(consEntities.companyId, co))],
     ["a group adjustment", await tx.select({ v: consAdjustments.lines }).from(consAdjustments)],

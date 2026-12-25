@@ -14,6 +14,8 @@ import * as adv from "@/domain/ar/advances";
 import * as rin from "@/domain/ar/recurring";
 import * as fae from "@/domain/fa/events";
 import * as hub from "@/domain/gl/hub";
+import * as boards from "@/domain/dashboards";
+import { cleanBoard } from "@/lib/board-fields";
 import * as aud from "@/domain/audits";
 import * as plan from "@/domain/planning";
 import * as rep from "@/domain/report-builder";
@@ -114,6 +116,10 @@ export async function saveScenarioAction(id: number | null, v: V) { return run((
 export async function removeScenarioAction(id: number) { return run((c) => plan.removeScenario(c, id)); }
 export async function saveReportAction(definition: Record<string, unknown>, v: V) { return run((c) => rep.saveReport(c, v.name ?? "", rep.cleanDef(definition))); }
 export async function deleteReportAction(id: number) { return run((c) => rep.deleteReport(c, id)); }
+export async function saveBoardAction(v: boards.BoardInput) { return run((c) => boards.saveBoard(c, v)); }
+export async function deleteBoardAction(id: number) { return run((c) => boards.deleteBoard(c, id)); }
+/** Works out unsaved items for the dashboard maker; nothing is stored. */
+export async function previewBoardAction(definition: unknown) { return run((c) => boards.runBoard(c, cleanBoard(definition)), { refresh: false }); }
 
 // ── Registers: who may open the list may use it ──
 type C = Parameters<typeof reg.saveRecord>[0] & { responsibilities: string[] };

@@ -29,7 +29,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <span className="block text-[12px] text-muted">Financials</span>
             </span>
           </Link>
-          <div className="md:ml-4"><TopNav allowed={ctx.responsibilities} waiting={waiting} /></div>
+          <div className="md:ml-4"><TopNav allowed={ctx.responsibilities} role={ctx.role} waiting={waiting} /></div>
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
             <FunctionSearch allowed={ctx.responsibilities} role={ctx.role} />
             <span className="hidden h-8 w-px bg-line 2xl:block" />

@@ -32,7 +32,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
         {/* Phones have Dashboards in the bottom bar. */}
         <div className="flex shrink-0 flex-wrap gap-2">
           <Link href="/alerts" className={pill}><Icon name="bell" size={16} className="text-brand" />Alerts</Link>
-          {dashboardsFor(ctx.responsibilities).slice(0, 3).map((x) => <Link key={x.href} href={x.href} className={`${pill} max-md:!hidden`}><Icon name="chart" size={16} className="text-brand" />{x.label}</Link>)}
+          {dashboardsFor(ctx.responsibilities, ctx.role).slice(0, 3).map((x) => <Link key={x.href} href={x.href} className={`${pill} max-md:!hidden`}><Icon name="chart" size={16} className="text-brand" />{x.label}</Link>)}
         </div>
       </div>
 

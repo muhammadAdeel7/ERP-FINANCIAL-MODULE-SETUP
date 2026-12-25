@@ -29,7 +29,7 @@ export function PhoneNav({ allowed, role, waiting }: { allowed: string[]; role: 
       <Link href="/" aria-current={path === "/" ? "page" : undefined} className={look(path === "/")}><Tab icon="home" label="Home" on={path === "/"} /></Link>
       <Link href="/approvals" aria-current={approvals ? "page" : undefined} className={look(approvals)}><Tab icon="check" label="Approvals" on={approvals} badge={waiting} /></Link>
       <button type="button" aria-haspopup="dialog" className={look(false)} onClick={() => { setQ(""); sheet.current?.showModal(); }}><Tab icon="search" label="Search" /></button>
-      {dashboardsFor(allowed).length > 0 && <Link href={dashboardsFor(allowed)[0].href} aria-current={boards ? "page" : undefined} className={look(boards)}><Tab icon="chart" label="Dashboards" on={boards} /></Link>}
+      {dashboardsFor(allowed, role).length > 0 && <Link href={dashboardsFor(allowed, role)[0].href} aria-current={boards ? "page" : undefined} className={look(boards)}><Tab icon="chart" label="Dashboards" on={boards} /></Link>}
       <button type="button" aria-haspopup="dialog" className={look(false)} onClick={openMenu}><Tab icon="menu" label="Menu" /></button>
     </nav>
     <dialog ref={sheet} aria-label="Search functions" className="m-0 h-dvh max-h-none w-screen max-w-none bg-paper text-ink transition-[transform,opacity] duration-250 ease-out starting:open:translate-y-6 starting:open:opacity-0 md:hidden">

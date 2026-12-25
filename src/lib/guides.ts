@@ -146,6 +146,14 @@ export const GUIDES: Guide[] = [
     "The tiles show the year so far; hover over an amount to see the exact figure.",
     "Choose a tile to open the report behind it.",
     "Use the tabs for profit, receivables and payables, cash, tax and fixed assets.",
+    "Only administrators and accountants can open the dashboards.",
+  ] },
+  { title: "Make your own dashboard", path: "/dashboards/my", steps: [
+    "Open My dashboards and start empty, or start from the business or finance overview.",
+    "Add a number, columns, a line, a ranking or a table. Choose Change on an item to pick its figures, how to split them and the dates.",
+    "Only figures that connect are offered together. How the figures connect, at the bottom of My dashboards, lists them all.",
+    "Move, resize or remove items, then name the dashboard and choose who can see it: only you, all administrators and accountants, or some of them. Whoever can see it can also change it.",
+    "Choose Save dashboard. You can change, copy or delete it later from My dashboards.",
   ] },
   { title: "Upload many records from Excel", path: "/setup/upload", steps: [
     "Open Upload data and choose what you are uploading, or choose the + beside the title of the page you are on, such as Enter journal.",

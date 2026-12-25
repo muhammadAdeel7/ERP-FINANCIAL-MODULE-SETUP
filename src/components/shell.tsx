@@ -65,12 +65,13 @@ function Dropdown({ label, icon, active, children }: { label: ReactNode; icon?: 
   );
 }
 const menuItem = "flex items-center gap-3 rounded-full px-3.5 py-2 text-[13.5px] text-ink transition-colors duration-200 hover:bg-hover hover:text-navy";
+const BOARD_ICON: Record<string, IconName> = { "/dashboards": "chart", "/dashboards/my": "plus" };
 const menuHead = "px-3 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted";
 
 /** Header navigation: Home (which lists the modules), Approvals with how many wait for this person, and Dashboards. */
-export function TopNav({ allowed, waiting }: { allowed: string[]; waiting: number }) {
+export function TopNav({ allowed, role, waiting }: { allowed: string[]; role: string; waiting: number }) {
   const path = usePathname();
-  const boards = dashboardsFor(allowed);
+  const boards = dashboardsFor(allowed, role);
   return (
     <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
       <Link href="/" className={`flex h-9 items-center gap-2 rounded-full px-3.5 text-[13.5px] font-medium transition-colors duration-200 ${path === "/" ? "bg-brand-soft text-navy" : "text-soft-ink hover:bg-hover hover:text-navy"}`}>
@@ -83,7 +84,7 @@ export function TopNav({ allowed, waiting }: { allowed: string[]; waiting: numbe
       {boards.length > 0 && (
         <Dropdown label="Dashboards" icon="chart" active={path.startsWith("/dashboards")}>
           <div className={menuHead}>Financial dashboards</div>
-          {boards.map((d) => <Link key={d.href} href={d.href} className={menuItem}><Icon name={d.href === "/dashboards" ? "chart" : "pie"} size={16} className="text-brand" />{d.label}</Link>)}
+          {boards.map((d) => <Link key={d.href} href={d.href} className={menuItem}><Icon name={BOARD_ICON[d.href] ?? "pie"} size={16} className="text-brand" />{d.label}</Link>)}
         </Dropdown>
       )}
     </nav>
@@ -101,7 +102,7 @@ export function useFunctions(allowed: string[], role: string) {
         out.push({ label: i.label, href: i.href, resp: r.code, where: `${r.short} › ${g.title}` });
       }
     }
-    for (const d of dashboardsFor(allowed)) out.push({ label: d.label, href: d.href, where: "Dashboards" });
+    for (const d of dashboardsFor(allowed, role)) out.push({ label: d.label, href: d.href, where: "Dashboards" });
     return out;
   }, [allowed, role]);
 }

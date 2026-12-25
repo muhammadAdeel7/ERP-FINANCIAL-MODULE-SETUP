@@ -14,7 +14,7 @@ export default async function DashboardsLayout({ children }: { children: React.R
           <p className="mt-0.5 text-[13px] text-muted">{ctx.company.legalName} · {fc.fy.code} ({fmtDate(fc.fy.startDate)} – {fmtDate(fc.fy.endDate)}) · figures to {fmtDate(fc.period.endDate)}, from posted entries only</p>
         </div>
       </div>
-      <DashboardTabs allowed={ctx.responsibilities} />
+      <DashboardTabs allowed={ctx.responsibilities} role={ctx.role} />
       {children}
     </>
   );

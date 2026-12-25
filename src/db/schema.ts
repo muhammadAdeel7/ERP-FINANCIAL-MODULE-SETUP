@@ -14,6 +14,7 @@ import {
   uniqueIndex, index, pgEnum, type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { BoardDef } from "../lib/board-fields";
 
 const money = (name: string) => numeric(name, { precision: 18, scale: 2 });
 const rate = (name: string) => numeric(name, { precision: 9, scale: 4 });
@@ -1770,6 +1771,20 @@ export const savedReports = pgTable("saved_reports", {
   definition: jsonb("definition").$type<ReportDef>().notNull(),
   createdBy: by(), createdAt: createdAt(),
 }, (t) => [uniqueIndex("saved_reports_name").on(t.companyId, t.name)]);
+
+// ───────────── Dashboards people make themselves ─────────────
+export const dashboards = pgTable("dashboards", {
+  id: pk(), companyId: co(),
+  name: text("name").notNull(),
+  about: text("about").notNull().default(""),
+  /** What it shows, checked by cleanBoard (src/lib/board-fields.ts). */
+  definition: jsonb("definition").$type<BoardDef>().notNull(),
+  /** Private unless shared with everyone who may see financial dashboards, or with the people listed. */
+  everyone: boolean("everyone").notNull().default(false),
+  sharedWith: jsonb("shared_with").$type<number[]>().notNull().default([]),
+  createdBy: by(), createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("dashboards_name").on(t.companyId, t.createdBy, t.name)]);
 
 // ───────────── API access ─────────────
 export const apiKeys = pgTable("api_keys", {

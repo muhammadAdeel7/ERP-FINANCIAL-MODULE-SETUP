@@ -312,6 +312,8 @@ export const DEFAULT_RESPONSIBILITIES: Record<string, string[]> = {
   viewer: ["GL_SUPER"],
 };
 
+/** Only these roles may open any dashboard, whatever responsibilities someone has. */
+export const DASHBOARD_ROLES: readonly string[] = ["admin", "accountant"];
 /** Dashboards, each visible to the responsibilities whose figures it shows. */
 export const DASHBOARDS: (MenuItem & { resp: string[] })[] = [
   { label: "Executive summary", href: "/dashboards", resp: ["GL_SUPER"] },
@@ -320,8 +322,9 @@ export const DASHBOARDS: (MenuItem & { resp: string[] })[] = [
   { label: "Cash and treasury", href: "/dashboards/cash", resp: ["GL_SUPER", "CM_SUPER"] },
   { label: "Tax and compliance", href: "/dashboards/tax", resp: ["GL_SUPER", "TAX_MGR"] },
   { label: "Fixed assets", href: "/dashboards/assets", resp: ["GL_SUPER", "FA_MGR"] },
+  { label: "My dashboards", href: "/dashboards/my", resp: ["GL_SUPER"] },
 ];
-export const dashboardsFor = (allowed: string[]) => DASHBOARDS.filter((d) => d.resp.some((r) => allowed.includes(r)));
+export const dashboardsFor = (allowed: string[], role?: string) => DASHBOARDS.filter((d) => !!role && DASHBOARD_ROLES.includes(role) && d.resp.some((r) => allowed.includes(r)));
 
 const allItems = (r: Responsibility) => [...r.groups, ...r.setup].flatMap((g) => g.items);
 const forRole = (i: MenuItem, role?: string) => !i.roles || (!!role && i.roles.includes(role));
@@ -367,7 +370,7 @@ const covers = (href: string, path: string) => {
  */
 export function canOpen(path: string, allowed: string[], role?: string): boolean {
   if (OPEN_TO_ALL.some((p) => p === path || (p !== "/" && path.startsWith(p + "/")))) return true;
-  if (path === "/dashboards" || path.startsWith("/dashboards/")) return dashboardsFor(allowed).some((d) => d.href === path);
+  if (path === "/dashboards" || path.startsWith("/dashboards/")) return dashboardsFor(allowed, role).some((d) => d.href === path || (d.href === "/dashboards/my" && path.startsWith("/dashboards/my/")));
   // Printed documents follow the module that owns them (src/domain/documents.ts KINDS).
   if (path.startsWith("/print/")) {
     const kind = path.split("/")[2] ?? "";

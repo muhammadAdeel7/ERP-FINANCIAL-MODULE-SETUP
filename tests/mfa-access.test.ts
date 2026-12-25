@@ -88,9 +88,9 @@ describe("responsibility-based access", () => {
     expect(canOpen("/", ap) && canOpen("/account/security", ap)).toBe(true);
   });
   it("dashboards and exports follow the screens they summarise", () => {
-    expect(canOpen("/dashboards", ["AP_MGR"])).toBe(false);
-    expect(canOpen("/dashboards/working-capital", ["AP_MGR"])).toBe(true);
-    expect(canOpen("/dashboards/assets", ["FA_MGR"])).toBe(true);
+    expect(canOpen("/dashboards", ["AP_MGR"], "accountant")).toBe(false);
+    expect(canOpen("/dashboards/working-capital", ["AP_MGR"], "accountant")).toBe(true);
+    expect(canOpen("/dashboards/assets", ["FA_MGR"], "accountant")).toBe(true);
     expect(canOpen("/export/trial-balance", ["AR_MGR"])).toBe(false);
     expect(canOpen("/export/trial-balance", ["GL_SUPER"])).toBe(true);
     expect(canOpen("/export/sales-register", ["TAX_MGR"])).toBe(true);
